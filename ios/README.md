@@ -24,8 +24,9 @@ open DomyosBridge.xcodeproj
 
 In Xcode:
 
-1. select the `DomyosBridge` target;
-2. choose your signing team;
+1. select the **`DomyosBridgeApp`** scheme in the top bar (the `DomyosBridge`
+   scheme belongs to the macOS CLI product);
+2. select the `DomyosBridge` target for signing and choose your team;
 3. connect the iPhone and run.
 
 The app must stay in the foreground during a workout. It disables the idle

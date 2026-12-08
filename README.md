@@ -121,9 +121,10 @@ xcodegen generate
 open DomyosBridge.xcodeproj
 ```
 
-In Xcode, select the `DomyosBridge` target, choose your signing team, connect
-the iPhone and run. Keep the app in the foreground during the workout and keep
-the iPhone charged.
+In Xcode, select the **`DomyosBridgeApp`** scheme (the `DomyosBridge` scheme is
+the macOS CLI), then the `DomyosBridge` target for signing. Choose your team,
+connect the iPhone and run. Keep the app in the foreground during the workout
+and keep the iPhone charged.
 
 The app connects to a `Domyos-...` console, advertises `DomyosBridge` to
 Zwift (FTMS, RSC and HR), reads heart rate/cadence from a Garmin watch in
