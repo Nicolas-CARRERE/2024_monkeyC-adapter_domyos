@@ -106,9 +106,9 @@ public final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
         )
         rscData = CBMutableCharacteristic(
             type: CBUUID(string: "2A53"),
-            properties: [.notify],
-            value: nil,
-            permissions: []
+            properties: [.read, .notify],
+            value: FTMSPackets.rscMeasurement(.zero),
+            permissions: [.readable]
         )
         rsc.characteristics = [rscFeature, rscData]
 

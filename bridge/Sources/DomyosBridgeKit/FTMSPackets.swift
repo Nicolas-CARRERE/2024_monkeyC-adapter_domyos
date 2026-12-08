@@ -24,9 +24,10 @@ enum FTMSPackets {
     }
 
     static func rscFeatureData() -> Data {
-        // Instantaneous stride length and total distance, matching common
-        // treadmill-to-RSC bridges that Zwift accepts.
-        Data([0x03, 0x00])
+        // Total distance only, like QZ's virtual treadmill. Advertising a
+        // stride length makes some clients derive cadence from it instead of
+        // the mandatory cadence field.
+        Data([0x02, 0x00])
     }
 
     static func treadmillData(_ metrics: BridgeMetrics) -> Data {
@@ -49,20 +50,15 @@ enum FTMSPackets {
 
     static func rscMeasurement(_ metrics: BridgeMetrics) -> Data {
         let speedMs = UInt16((metrics.speedKmh / 3.6 * 256).rounded())
-        var payload: [UInt8] = [0x03]  // stride length + total distance
+        // Flags 0x02: total distance present, no stride length and no
+        // walking/running status. Zwift reads cadence from the mandatory
+        // field; a stride length we cannot measure only confuses clients.
+        var payload: [UInt8] = [0x02]
         payload += le16(speedMs)
         payload.append(metrics.cadence)
-
-        let stride: UInt16
-        if metrics.cadence > 0, metrics.speedKmh > 0.1 {
-            let speedMps = metrics.speedKmh / 3.6
-            let stepsPerSecond = Double(metrics.cadence) / 60.0
-            stride = UInt16(min(Double(UInt16.max), (speedMps / stepsPerSecond * 1000).rounded()))
-        } else {
-            stride = 0
-        }
-        payload += le16(stride)
-        payload += le32(metrics.distanceMeters)
+        // Total distance resolution is 1/10 m.
+        let distance = UInt32(min(Double(UInt32.max), (Double(metrics.distanceMeters) * 10).rounded()))
+        payload += le32(distance)
         return Data(payload)
     }
 

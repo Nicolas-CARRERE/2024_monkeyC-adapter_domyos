@@ -181,5 +181,7 @@ Consequences:
 - If Zwift still refuses to send incline, the fallback is the QZ-style API
   gradient polling (requires Zwift credentials) or a DIRCON/KICKR RUN-style
   bridge. Those are out of scope for the current iOS app.
-- Cadence is sent with the RSC profile (flags 3: stride length + total
-  distance), matching common treadmill-to-RSC bridges accepted by Zwift.
+- Cadence is sent with the RSC profile, flags `0x02` (total distance only),
+  as QZ's virtual treadmill does. The stride length field is deliberately not
+  sent: some clients derive cadence from stride instead of the mandatory
+  cadence field.
