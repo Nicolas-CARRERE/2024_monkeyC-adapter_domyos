@@ -1,0 +1,8 @@
+services:
+  test:
+    image: swift:6.0
+    working_dir: /workspace/bridge
+    volumes:
+      - .:/workspace
+    command: swift test --scratch-path /tmp/build
+    profiles: ["test"]

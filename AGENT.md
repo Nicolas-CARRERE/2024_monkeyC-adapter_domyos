@@ -26,16 +26,26 @@ description: "Guidelines for developers working on this Connect IQ project."
 
 * Verify the binary `bin/adapter_domyos.prg` runs on the device.
 
+## Bridge (Swift)
+
+* Run `cd bridge && swift test` before committing; all tests must pass.
+* Keep `bridge/Sources/DomyosProtocol` free of CoreBluetooth and I/O.
+* Add a golden-frame test for every new frame, offset or command.
+* Update `docs/protocol.md` when the protocol changes.
+* Run `docker compose --profile test run --build --rm test` before delivery.
+
 ## Code style
 
-* Monkey C syntax as per Garmin docs.
+* Monkey C syntax as per Garmin docs.
 * Keep functions short and self‑contained.
 * Document public functions.
 
 ## Testing
 
-* Use the SDK manager to flash and test.
+* Use the SDK manager to flash and test the Connect IQ app.
 * Log key events and menu selections.
+* Swift domain tests: `scripts/test.sh` (hardware-free, deterministic).
+* Hardware tests (treadmill, watch, Zwift): manual checklist, out of CI.
 
 ## Documentation
 
