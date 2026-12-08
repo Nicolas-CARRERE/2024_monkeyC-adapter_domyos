@@ -106,9 +106,12 @@ public final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
         )
         rscData = CBMutableCharacteristic(
             type: CBUUID(string: "2A53"),
-            properties: [.read, .notify],
-            value: FTMSPackets.rscMeasurement(.zero),
-            permissions: [.readable]
+            // Notify only. Combining .read with .notify and a non-nil value
+            // crashes CoreBluetooth while adding the service (verified on
+            // macOS 26); Zwift subscribes, so a readable value is not needed.
+            properties: [.notify],
+            value: nil,
+            permissions: []
         )
         rsc.characteristics = [rscFeature, rscData]
 
