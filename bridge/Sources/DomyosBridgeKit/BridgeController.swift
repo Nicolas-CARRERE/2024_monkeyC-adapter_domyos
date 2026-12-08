@@ -26,6 +26,9 @@ public struct BridgeSnapshot: Equatable, Sendable {
     public var cadenceSource: String?
     public var cadenceMeasured = false
     public var requestedInclinePercent: Double?
+    public var zwiftSpeedSubscribed = false
+    public var zwiftCadenceSubscribed = false
+    public var zwiftHRSubscribed = false
     public var lastError: String?
 
     public init() {}
@@ -201,6 +204,15 @@ public final class BridgeController {
             guard let self else { return }
             snapshot.zwiftSubscribed = subscribed
             log("ZWIFT \(subscribed ? "subscribed" : "unsubscribed")")
+            publish()
+        }
+        peripheral.onCharacteristicSubscription = { [weak self] uuid, subscribed in
+            guard let self else { return }
+            let key = uuid.uppercased()
+            if key.hasPrefix("2ACD") { snapshot.zwiftSpeedSubscribed = subscribed }
+            if key.hasPrefix("2A53") { snapshot.zwiftCadenceSubscribed = subscribed }
+            if key.hasPrefix("2A37") { snapshot.zwiftHRSubscribed = subscribed }
+            log("ZWIFT \(uuid) \(subscribed ? "on" : "off")")
             publish()
         }
         peripheral.log = { [weak self] message in

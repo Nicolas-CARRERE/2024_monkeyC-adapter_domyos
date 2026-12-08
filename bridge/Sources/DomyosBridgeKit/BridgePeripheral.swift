@@ -15,6 +15,7 @@ public final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
 
     public var onControl: ((UInt8, Data) -> UInt8)?
     public var onSubscribed: ((Bool) -> Void)?
+    public var onCharacteristicSubscription: ((String, Bool) -> Void)?
     public var log: (String) -> Void = { _ in }
 
     public init(allowControl: Bool) {
@@ -137,6 +138,7 @@ public final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
         didSubscribeTo characteristic: CBCharacteristic
     ) {
         log("SUBSCRIBE \(characteristic.uuid) central=\(central.identifier)")
+        onCharacteristicSubscription?(characteristic.uuid.uuidString, true)
         onSubscribed?(true)
         startTimerIfNeeded()
     }
@@ -147,6 +149,7 @@ public final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
         didUnsubscribeFrom characteristic: CBCharacteristic
     ) {
         log("UNSUBSCRIBE \(characteristic.uuid) central=\(central.identifier)")
+        onCharacteristicSubscription?(characteristic.uuid.uuidString, false)
         onSubscribed?(false)
     }
 

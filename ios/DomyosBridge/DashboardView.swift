@@ -53,6 +53,11 @@ struct DashboardView: View {
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
+                        Text(
+                            "Zwift : vitesse \(snapshot.zwiftSpeedSubscribed ? "OK" : "—") · cadence \(snapshot.zwiftCadenceSubscribed ? "OK" : "—") · cardio \(snapshot.zwiftHRSubscribed ? "OK" : "—")"
+                        )
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
 
