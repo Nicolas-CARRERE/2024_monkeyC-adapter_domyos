@@ -25,6 +25,8 @@ public final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
     public var onControl: ((UInt8, Data) -> UInt8)?
     public var onSubscribed: ((Bool) -> Void)?
     public var onCharacteristicSubscription: ((String, Bool) -> Void)?
+    public var onRSCNotifyResult: ((Bool) -> Void)?
+    public var rscFormat: RSCFormat = .distanceOnly
     public var log: (String) -> Void = { _ in }
 
     public init(allowControl: Bool) {
@@ -226,8 +228,9 @@ public final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
             let metrics = fresh ? self.latest : .zero
             let ftmsOK = self.manager.updateValue(
                 FTMSPackets.treadmillData(metrics), for: self.treadmillData, onSubscribedCentrals: nil)
-            let rscPacket = FTMSPackets.rscMeasurement(metrics)
+            let rscPacket = FTMSPackets.rscMeasurement(metrics, format: self.rscFormat)
             let rscOK = self.manager.updateValue(rscPacket, for: self.rscData, onSubscribedCentrals: nil)
+            self.onRSCNotifyResult?(rscOK)
             _ = self.manager.updateValue(
                 Data([0x00, metrics.heartRate ?? 0]), for: self.heartRateMeasurement, onSubscribedCentrals: nil)
             let tx = LoggedTX(
@@ -240,9 +243,9 @@ public final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
                 self.lastLoggedTX = tx
                 self.log(
                     String(
-                        format: "TX %.1f km/h %.1f %% cad=%d hr=%@ rsc=%@", metrics.speedKmh,
+                        format: "TX %.1f km/h %.1f %% cad=%d hr=%@ ftms=%d rsc=%d packet=%@", metrics.speedKmh,
                         metrics.inclinePercent, metrics.cadence, metrics.heartRate.map(String.init) ?? "-",
-                        self.hex(rscPacket)))
+                        ftmsOK ? 1 : 0, rscOK ? 1 : 0, self.hex(rscPacket)))
             }
         }
     }

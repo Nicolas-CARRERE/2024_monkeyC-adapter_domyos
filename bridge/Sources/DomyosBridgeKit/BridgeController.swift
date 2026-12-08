@@ -13,6 +13,7 @@ public struct BridgeSettings: Equatable, Sendable {
     public var targetInclinePercent: Double = 0
     public var testCadence = false
     public var kickrRunMode = false
+    public var rscFormat: RSCFormat = .distanceOnly
 
     public init() {}
 }
@@ -32,6 +33,7 @@ public struct BridgeSnapshot: Equatable, Sendable {
     public var zwiftCadenceSubscribed = false
     public var zwiftHRSubscribed = false
     public var zwiftControlSubscribed = false
+    public var rscNotifyOK: Bool?
     public var lastError: String?
 
     public init() {}
@@ -77,6 +79,7 @@ public final class BridgeController {
         )
         sensors = SensorHub()
         treadmill.strideMeters = settings.strideMeters
+        peripheral.rscFormat = settings.rscFormat
         peripheral.setAdvertisedName(settings.kickrRunMode ? "KICKR RUN" : "DomyosBridge")
         snapshot.autoIncline = settings.autoIncline
         snapshot.targetSpeedKmh = settings.targetSpeedKmh
@@ -171,6 +174,7 @@ public final class BridgeController {
             stepPercent: newSettings.inclineStepPercent
         )
         treadmill.strideMeters = newSettings.strideMeters
+        peripheral.rscFormat = newSettings.rscFormat
         peripheral.setAdvertisedName(newSettings.kickrRunMode ? "KICKR RUN" : "DomyosBridge")
         snapshot.autoIncline = newSettings.autoIncline
         snapshot.targetSpeedKmh = min(newSettings.maxSpeedKmh, max(0, newSettings.targetSpeedKmh))
@@ -210,6 +214,12 @@ public final class BridgeController {
             guard let self, snapshot.zwiftSubscribed != subscribed else { return }
             snapshot.zwiftSubscribed = subscribed
             log("ZWIFT \(subscribed ? "subscribed" : "unsubscribed")")
+            publish()
+        }
+        peripheral.onRSCNotifyResult = { [weak self] ok in
+            guard let self, snapshot.rscNotifyOK != ok else { return }
+            snapshot.rscNotifyOK = ok
+            log("RSC NOTIFY \(ok ? "ok" : "queue full")")
             publish()
         }
         peripheral.onCharacteristicSubscription = { [weak self] uuid, subscribed in

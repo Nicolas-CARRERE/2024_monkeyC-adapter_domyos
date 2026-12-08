@@ -40,4 +40,21 @@ struct FTMSPacketTests {
                 == Data([0x02, 0x00, 0x00, 0x78, 0x00, 0x00, 0x00, 0x00])
         )
     }
+
+    @Test func rscStrideFormatUsesCentimetresAndRunningFlag() {
+        let metrics = BridgeMetrics(speedKmh: 4.0, cadence: 160)
+        // Stride is a full stride (two steps): 1.111 m/s ÷ 1.333 strides/s = 83 cm.
+        #expect(
+            FTMSPackets.rscMeasurement(metrics, format: .strideRunning)
+                == Data([0x07, 0x1C, 0x01, 0xA0, 0x53, 0x00, 0x00, 0x00, 0x00, 0x00])
+        )
+    }
+
+    @Test func rscMinimalFormatHasNoOptionalFields() {
+        let metrics = BridgeMetrics(speedKmh: 4.0, distanceMeters: 211, cadence: 160)
+        #expect(
+            FTMSPackets.rscMeasurement(metrics, format: .minimal)
+                == Data([0x00, 0x1C, 0x01, 0xA0])
+        )
+    }
 }

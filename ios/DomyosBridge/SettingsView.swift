@@ -78,6 +78,7 @@ struct SettingsView: View {
                         "Zwift control",
                         value: model.snapshot.zwiftControlSubscribed ? "Subscribed" : "Not paired"
                     )
+                    LabeledContent("RSC notify", value: rscNotifyText)
                     Button("Pair sensors") {
                         model.showSensorSheet = true
                     }
@@ -85,9 +86,16 @@ struct SettingsView: View {
 
                 Section("Diagnostics") {
                     Toggle("Test cadence (160 spm)", isOn: bind(\.testCadence))
-                    Text("Force une cadence fixe dans le service RSC pour vérifier que Zwift l'affiche.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    Picker("RSC format", selection: bind(\.rscFormat)) {
+                        Text("Distance only").tag(RSCFormat.distanceOnly)
+                        Text("Stride + running").tag(RSCFormat.strideRunning)
+                        Text("Minimal").tag(RSCFormat.minimal)
+                    }
+                    Text(
+                        "Format du paquet RSC envoyé à Zwift. À changer pendant la course pour trouver celui qui affiche la cadence."
+                    )
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                 }
 
                 Section("Bridge") {
@@ -117,5 +125,13 @@ struct SettingsView: View {
                 model.applySettings()
             }
         )
+    }
+
+    private var rscNotifyText: String {
+        switch model.snapshot.rscNotifyOK {
+        case .some(true): "OK"
+        case .some(false): "Queue full"
+        case .none: "No data"
+        }
     }
 }
