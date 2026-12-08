@@ -38,7 +38,13 @@ struct SettingsView: View {
                         )
                     )
                     Toggle("Allow Zwift speed commands", isOn: bind(\.allowZwiftSpeed))
-                    Text("Zwift Run usually only sends incline. Speed stays under app or console control.")
+                    Toggle("KICKR RUN mode (incline control)", isOn: bind(\.kickrRunMode))
+                    Text(
+                        "Advertise as KICKR RUN so Zwift enables the Controllable/incline tile. Forget and re-pair the device in Zwift after changing this."
+                    )
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    Text("Zwift Run only sends incline. Speed stays under app or console control.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

@@ -160,3 +160,26 @@ Consequences:
   advertising in the background.
 - The iPhone must be charged or on a stand for long sessions.
 - The Mac is only needed for Zwift.
+
+## ADR-0008: Zwift incline control needs a KICKR RUN identity
+
+Context: Zwift Run does not expose its native incline/Controllable tile to
+generic FTMS treadmills. It does so for a Wahoo KICKR RUN (or a device that
+presents itself as one). QZ works around this by renaming its virtual device
+to `KICKR RUN` on Android, or by reading the gradient from the Zwift API on
+other platforms.
+
+Decision: add an optional **KICKR RUN mode** to the bridge. When enabled, the
+BLE peripheral advertises as `KICKR RUN`; the existing FTMS Control Point
+forwards `Set Target Inclination` to the Domyos. The normal `DomyosBridge`
+identity remains the default for speed/HR/cadence.
+
+Consequences:
+
+- The user must forget and re-pair the device in Zwift after changing the mode.
+- Zwift may show the KICKR RUN kit and gradient HUD; this is expected.
+- If Zwift still refuses to send incline, the fallback is the QZ-style API
+  gradient polling (requires Zwift credentials) or a DIRCON/KICKR RUN-style
+  bridge. Those are out of scope for the current iOS app.
+- Cadence is sent with the RSC profile (flags 3: stride length + total
+  distance), matching common treadmill-to-RSC bridges accepted by Zwift.

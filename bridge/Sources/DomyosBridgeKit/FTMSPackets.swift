@@ -24,8 +24,9 @@ enum FTMSPackets {
     }
 
     static func rscFeatureData() -> Data {
-        // Instantaneous stride length, total distance, walking/running status.
-        Data([0x07, 0x00])
+        // Instantaneous stride length and total distance, matching common
+        // treadmill-to-RSC bridges that Zwift accepts.
+        Data([0x03, 0x00])
     }
 
     static func treadmillData(_ metrics: BridgeMetrics) -> Data {
@@ -48,7 +49,7 @@ enum FTMSPackets {
 
     static func rscMeasurement(_ metrics: BridgeMetrics) -> Data {
         let speedMs = UInt16((metrics.speedKmh / 3.6 * 256).rounded())
-        var payload: [UInt8] = [0x07]  // stride length, distance, walking/running status
+        var payload: [UInt8] = [0x03]  // stride length + total distance
         payload += le16(speedMs)
         payload.append(metrics.cadence)
 
@@ -62,7 +63,6 @@ enum FTMSPackets {
         }
         payload += le16(stride)
         payload += le32(metrics.distanceMeters)
-        payload.append(metrics.speedKmh > 0.1 ? 0x01 : 0x00)
         return Data(payload)
     }
 

@@ -36,8 +36,9 @@ is separate from the Zwift Mac, so this constraint is satisfied.
       HR/cadence sensor central, incline policy.
 - [x] Add the SwiftUI iPhone app scaffold: dashboard, controls, settings,
       heart rate, cadence, auto-incline and manual override.
-- [ ] Install Xcode and build/run the iPhone app.
-- [ ] Validate watch cadence, console override and auto-incline on hardware.
+- [x] Add a KICKR RUN identity mode for Zwift incline control and align the
+      RSC cadence packet with known-good treadmill bridges.
+- [ ] Validate the iPhone app, watch cadence and KICKR RUN incline on hardware.
 - [ ] Add the Connect IQ app display/recording and FIT developer fields.
 - [ ] Add the hardware-in-the-loop checklist and packaging.
 

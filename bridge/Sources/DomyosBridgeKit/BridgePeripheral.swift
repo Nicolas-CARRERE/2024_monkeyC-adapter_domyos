@@ -8,6 +8,7 @@ public final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
     private var heartRateMeasurement: CBMutableCharacteristic!
     private var controlPoint: CBMutableCharacteristic!
     private var advertisingRequested = false
+    public private(set) var advertisedName = "DomyosBridge"
     private var timer: Timer?
     private var latest = BridgeMetrics.zero
     private var lastUpdate = Date.distantPast
@@ -27,8 +28,18 @@ public final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
     public func stop() {
         timer?.invalidate()
         timer = nil
+        advertisingRequested = false
         manager.stopAdvertising()
         manager.removeAllServices()
+    }
+
+    public func setAdvertisedName(_ name: String) {
+        guard advertisedName != name else { return }
+        advertisedName = name
+        guard advertisingRequested else { return }
+        manager.stopAdvertising()
+        startAdvertising()
+        log("ADVERTISING as \(name)")
     }
 
     public func update(_ metrics: BridgeMetrics) {
@@ -114,8 +125,12 @@ public final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
         log("ADDED \(service.uuid)")
         guard !advertisingRequested else { return }
         advertisingRequested = true
+        startAdvertising()
+    }
+
+    private func startAdvertising() {
         manager.startAdvertising([
-            CBAdvertisementDataLocalNameKey: "DomyosBridge",
+            CBAdvertisementDataLocalNameKey: advertisedName,
             CBAdvertisementDataServiceUUIDsKey: [
                 CBUUID(string: "1826"),
                 CBUUID(string: "1814"),
@@ -128,7 +143,7 @@ public final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
         if let error {
             log("ADV ERROR \(error)")
         } else {
-            log("ADVERTISING as DomyosBridge")
+            log("ADVERTISING as \(advertisedName)")
         }
     }
 
