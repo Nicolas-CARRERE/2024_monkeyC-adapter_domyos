@@ -223,8 +223,8 @@ public final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
             let metrics = fresh ? self.latest : .zero
             let ftmsOK = self.manager.updateValue(
                 FTMSPackets.treadmillData(metrics), for: self.treadmillData, onSubscribedCentrals: nil)
-            let rscOK = self.manager.updateValue(
-                FTMSPackets.rscMeasurement(metrics), for: self.rscData, onSubscribedCentrals: nil)
+            let rscPacket = FTMSPackets.rscMeasurement(metrics)
+            let rscOK = self.manager.updateValue(rscPacket, for: self.rscData, onSubscribedCentrals: nil)
             _ = self.manager.updateValue(
                 Data([0x00, metrics.heartRate ?? 0]), for: self.heartRateMeasurement, onSubscribedCentrals: nil)
             let tx = LoggedTX(
@@ -237,8 +237,9 @@ public final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
                 self.lastLoggedTX = tx
                 self.log(
                     String(
-                        format: "TX %.1f km/h %.1f %% cad=%d hr=%@", metrics.speedKmh, metrics.inclinePercent,
-                        metrics.cadence, metrics.heartRate.map(String.init) ?? "-"))
+                        format: "TX %.1f km/h %.1f %% cad=%d hr=%@ rsc=%@", metrics.speedKmh,
+                        metrics.inclinePercent, metrics.cadence, metrics.heartRate.map(String.init) ?? "-",
+                        self.hex(rscPacket)))
             }
         }
     }
