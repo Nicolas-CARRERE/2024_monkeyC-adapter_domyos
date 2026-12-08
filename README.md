@@ -21,8 +21,8 @@ The bridge must run on a BLE host separate from Zwift (ADR-0006). The iPhone
 is separate from the Zwift Mac, so this constraint is satisfied.
 
 ```text
-[Tapis Domyos] --BLE propriétaire--> [iPhone] --FTMS/RSC/HR--> [Zwift Mac]
-[Montre / ceinture] --BLE HR/RSC--------^
+[Tapis Domyos] --BLE propriétaire--> [iPhone] --FTMS/HR--> [Zwift Mac]
+[Montre / ceinture] --BLE HR--------------^
 ```
 
 ## Project status
@@ -38,7 +38,10 @@ is separate from the Zwift Mac, so this constraint is satisfied.
       heart rate, cadence, auto-incline and manual override.
 - [x] Add a KICKR RUN identity mode for Zwift incline control and align the
       RSC cadence packet with known-good treadmill bridges.
-- [ ] Validate the iPhone app, watch cadence and KICKR RUN incline on hardware.
+- [x] Narrow the live scope to treadmill speed (FTMS) and heart rate (HR).
+      Cadence broadcast and Zwift-driven incline are paused; incline stays
+      manual from the app.
+- [ ] Validate the iPhone app speed/HR broadcast on hardware.
 - [ ] Add the Connect IQ app display/recording and FIT developer fields.
 - [ ] Add the hardware-in-the-loop checklist and packaging.
 
@@ -128,9 +131,9 @@ connect the iPhone and run. Keep the app in the foreground during the workout
 and keep the iPhone charged.
 
 The app connects to a `Domyos-...` console, advertises `DomyosBridge` to
-Zwift (FTMS, RSC and HR), reads heart rate/cadence from a Garmin watch in
-Virtual Run or a BLE chest strap, and provides start/stop, speed, incline and
-auto-incline controls.
+Zwift (FTMS speed and heart rate only), reads heart rate from a Garmin watch in
+Virtual Run or a BLE chest strap, and provides start/stop, speed and manual
+incline controls. Cadence broadcast and Zwift-driven incline are paused for now.
 
 ### macOS fallback bridge
 

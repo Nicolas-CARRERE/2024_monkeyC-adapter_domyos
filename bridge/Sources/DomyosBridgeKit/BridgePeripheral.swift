@@ -27,6 +27,9 @@ public final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
     public var onCharacteristicSubscription: ((String, Bool) -> Void)?
     public var onRSCNotifyResult: ((Bool) -> Void)?
     public var rscFormat: RSCFormat = .distanceOnly
+    /// Advertise and serve the RSC cadence profile. Off by default: the bridge
+    /// only exposes treadmill speed (FTMS) and heart rate.
+    public var broadcastCadence = false
     public var log: (String) -> Void = { _ in }
 
     public init(allowControl: Bool) {
@@ -40,8 +43,20 @@ public final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
         timer = nil
         advertisingRequested = false
         lastLoggedTX = nil
+        rscData = nil
         manager.stopAdvertising()
         manager.removeAllServices()
+    }
+
+    public func setBroadcastCadence(_ enabled: Bool) {
+        guard broadcastCadence != enabled else { return }
+        broadcastCadence = enabled
+        rscData = nil
+        guard advertisingRequested else { return }
+        manager.stopAdvertising()
+        manager.removeAllServices()
+        advertisingRequested = false
+        addServices()
     }
 
     public func setAdvertisedName(_ name: String) {
@@ -100,22 +115,24 @@ public final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
         ftms.characteristics = [feature, treadmillData, speedRange, inclineRange, controlPoint]
 
         let rsc = CBMutableService(type: CBUUID(string: "1814"), primary: true)
-        let rscFeature = CBMutableCharacteristic(
-            type: CBUUID(string: "2A54"),
-            properties: [.read],
-            value: FTMSPackets.rscFeatureData(),
-            permissions: [.readable]
-        )
-        rscData = CBMutableCharacteristic(
-            type: CBUUID(string: "2A53"),
-            // Notify only. Combining .read with .notify and a non-nil value
-            // crashes CoreBluetooth while adding the service (verified on
-            // macOS 26); Zwift subscribes, so a readable value is not needed.
-            properties: [.notify],
-            value: nil,
-            permissions: []
-        )
-        rsc.characteristics = [rscFeature, rscData]
+        if broadcastCadence {
+            let rscFeature = CBMutableCharacteristic(
+                type: CBUUID(string: "2A54"),
+                properties: [.read],
+                value: FTMSPackets.rscFeatureData(),
+                permissions: [.readable]
+            )
+            rscData = CBMutableCharacteristic(
+                type: CBUUID(string: "2A53"),
+                // Notify only. Combining .read with .notify and a non-nil value
+                // crashes CoreBluetooth while adding the service (verified on
+                // macOS 26); Zwift subscribes, so a readable value is not needed.
+                properties: [.notify],
+                value: nil,
+                permissions: []
+            )
+            rsc.characteristics = [rscFeature, rscData]
+        }
 
         let heartRate = CBMutableService(type: CBUUID(string: "180D"), primary: true)
         heartRateMeasurement = CBMutableCharacteristic(
@@ -127,7 +144,9 @@ public final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
         heartRate.characteristics = [heartRateMeasurement]
 
         manager.add(ftms)
-        manager.add(rsc)
+        if broadcastCadence {
+            manager.add(rsc)
+        }
         manager.add(heartRate)
     }
 
@@ -143,13 +162,13 @@ public final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
     }
 
     private func startAdvertising() {
+        var services = [CBUUID(string: "1826"), CBUUID(string: "180D")]
+        if broadcastCadence {
+            services.append(CBUUID(string: "1814"))
+        }
         manager.startAdvertising([
             CBAdvertisementDataLocalNameKey: advertisedName,
-            CBAdvertisementDataServiceUUIDsKey: [
-                CBUUID(string: "1826"),
-                CBUUID(string: "1814"),
-                CBUUID(string: "180D"),
-            ],
+            CBAdvertisementDataServiceUUIDsKey: services,
         ])
     }
 
@@ -228,9 +247,13 @@ public final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
             let metrics = fresh ? self.latest : .zero
             let ftmsOK = self.manager.updateValue(
                 FTMSPackets.treadmillData(metrics), for: self.treadmillData, onSubscribedCentrals: nil)
-            let rscPacket = FTMSPackets.rscMeasurement(metrics, format: self.rscFormat)
-            let rscOK = self.manager.updateValue(rscPacket, for: self.rscData, onSubscribedCentrals: nil)
-            self.onRSCNotifyResult?(rscOK)
+            var rscOK: Bool?
+            if self.broadcastCadence, let rscData = self.rscData {
+                let packet = FTMSPackets.rscMeasurement(metrics, format: self.rscFormat)
+                let ok = self.manager.updateValue(packet, for: rscData, onSubscribedCentrals: nil)
+                rscOK = ok
+                self.onRSCNotifyResult?(ok)
+            }
             _ = self.manager.updateValue(
                 Data([0x00, metrics.heartRate ?? 0]), for: self.heartRateMeasurement, onSubscribedCentrals: nil)
             let tx = LoggedTX(
@@ -239,13 +262,13 @@ public final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
                 cadence: metrics.cadence,
                 heartRate: metrics.heartRate
             )
-            if ftmsOK || rscOK, tx != self.lastLoggedTX {
+            if ftmsOK || rscOK == true, tx != self.lastLoggedTX {
                 self.lastLoggedTX = tx
                 self.log(
                     String(
-                        format: "TX %.1f km/h %.1f %% cad=%d hr=%@ ftms=%d rsc=%d packet=%@", metrics.speedKmh,
-                        metrics.inclinePercent, metrics.cadence, metrics.heartRate.map(String.init) ?? "-",
-                        ftmsOK ? 1 : 0, rscOK ? 1 : 0, self.hex(rscPacket)))
+                        format: "TX %.1f km/h %.1f %% hr=%@ ftms=%d rsc=%@", metrics.speedKmh,
+                        metrics.inclinePercent, metrics.heartRate.map(String.init) ?? "-",
+                        ftmsOK ? 1 : 0, rscOK.map { $0 ? "1" : "0" } ?? "-"))
             }
         }
     }

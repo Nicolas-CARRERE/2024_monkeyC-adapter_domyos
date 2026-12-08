@@ -6,7 +6,7 @@ public struct BridgeSettings: Equatable, Sendable {
     public var minInclinePercent: Double = 0
     public var inclineStepPercent: Double = 0.5
     public var inclineRateLimitSeconds: Double = 2
-    public var autoIncline: Bool = true
+    public var autoIncline: Bool = false
     public var allowZwiftSpeed: Bool = false
     public var strideMeters: Double = 0.85
     public var targetSpeedKmh: Double = 4
@@ -14,6 +14,7 @@ public struct BridgeSettings: Equatable, Sendable {
     public var testCadence = false
     public var kickrRunMode = false
     public var rscFormat: RSCFormat = .distanceOnly
+    public var broadcastCadence = false
 
     public init() {}
 }
@@ -80,6 +81,7 @@ public final class BridgeController {
         sensors = SensorHub()
         treadmill.strideMeters = settings.strideMeters
         peripheral.rscFormat = settings.rscFormat
+        peripheral.broadcastCadence = settings.broadcastCadence
         peripheral.setAdvertisedName(settings.kickrRunMode ? "KICKR RUN" : "DomyosBridge")
         snapshot.autoIncline = settings.autoIncline
         snapshot.targetSpeedKmh = settings.targetSpeedKmh
@@ -175,6 +177,7 @@ public final class BridgeController {
         )
         treadmill.strideMeters = newSettings.strideMeters
         peripheral.rscFormat = newSettings.rscFormat
+        peripheral.setBroadcastCadence(newSettings.broadcastCadence)
         peripheral.setAdvertisedName(newSettings.kickrRunMode ? "KICKR RUN" : "DomyosBridge")
         snapshot.autoIncline = newSettings.autoIncline
         snapshot.targetSpeedKmh = min(newSettings.maxSpeedKmh, max(0, newSettings.targetSpeedKmh))

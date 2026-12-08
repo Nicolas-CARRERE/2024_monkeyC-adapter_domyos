@@ -185,3 +185,24 @@ Consequences:
   as QZ's virtual treadmill does. The stride length field is deliberately not
   sent: some clients derive cadence from stride instead of the mandatory
   cadence field.
+
+## ADR-0009: Live scope is treadmill speed and heart rate
+
+Context: the RSC cadence packet is accepted by Zwift (the characteristic is
+discovered and subscribed) but Zwift keeps displaying 0 SPM whatever flags we
+send. Incline from Zwift also needs the KICKR RUN identity and re-pairing, and
+was not reliable in practice.
+
+Decision: for the current milestone the iPhone bridge broadcasts only FTMS
+treadmill speed and heart rate. The RSC cadence service is not advertised by
+default (`BridgeSettings.broadcastCadence = false`), Zwift-driven incline is off
+by default (`autoIncline = false`) and the KICKR RUN identity is not used.
+Incline stays under manual control from the app dashboard.
+
+Consequences:
+
+- Zwift pairs `DomyosBridge` for Run Speed and HR only; no Cadence or
+  Controllable tile is offered.
+- The RSC/`KICKR RUN` code and the packet format variants are kept in the kit
+  and can be re-enabled later through the settings.
+- The settings screen exposes only treadmill limits, status and sensor pairing.

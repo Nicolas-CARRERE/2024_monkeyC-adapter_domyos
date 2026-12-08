@@ -54,7 +54,7 @@ struct DashboardView: View {
                                 .foregroundStyle(.secondary)
                         }
                         Text(
-                            "Zwift : vitesse \(snapshot.zwiftSpeedSubscribed ? "OK" : "—") · cadence \(snapshot.zwiftCadenceSubscribed ? "OK" : "—") · cardio \(snapshot.zwiftHRSubscribed ? "OK" : "—") · contrôle \(snapshot.zwiftControlSubscribed ? "OK" : "—")"
+                            "Zwift : vitesse \(snapshot.zwiftSpeedSubscribed ? "OK" : "—") · cardio \(snapshot.zwiftHRSubscribed ? "OK" : "—")"
                         )
                         .font(.caption2)
                         .foregroundStyle(.secondary)
