@@ -1,5 +1,9 @@
 import SwiftUI
 
+#if canImport(Darwin)
+    import Darwin
+#endif
+
 #if canImport(UIKit)
     import UIKit
 #endif
@@ -7,6 +11,10 @@ import SwiftUI
 @main
 struct DomyosBridgeApp: App {
     @StateObject private var model = BridgeViewModel()
+
+    init() {
+        setbuf(stdout, nil)
+    }
 
     var body: some Scene {
         WindowGroup {
