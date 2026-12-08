@@ -66,6 +66,18 @@ struct SettingsView: View {
                     LabeledContent("Zwift", value: model.snapshot.zwiftSubscribed ? "Subscribed" : "Waiting")
                     LabeledContent("Heart rate source", value: model.snapshot.heartRateSource ?? "None")
                     LabeledContent("Cadence source", value: model.snapshot.cadenceSource ?? "None")
+                    LabeledContent(
+                        "Zwift speed",
+                        value: model.snapshot.zwiftSpeedSubscribed ? "Subscribed" : "Not paired"
+                    )
+                    LabeledContent(
+                        "Zwift cadence",
+                        value: model.snapshot.zwiftCadenceSubscribed ? "Subscribed" : "Not paired"
+                    )
+                    LabeledContent(
+                        "Zwift control",
+                        value: model.snapshot.zwiftControlSubscribed ? "Subscribed" : "Not paired"
+                    )
                     Button("Pair sensors") {
                         model.showSensorSheet = true
                     }

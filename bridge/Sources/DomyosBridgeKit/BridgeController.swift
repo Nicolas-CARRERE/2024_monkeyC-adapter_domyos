@@ -53,7 +53,8 @@ public final class BridgeController {
     private var currentHeartRate: UInt8?
     private var currentCadence: UInt8?
     private var lastCadenceAt = Date.distantPast
-    private var lastCadenceLog = Date.distantPast
+    private var lastLoggedCadence: UInt8?
+    private var lastZwiftStatusLog: String?
     private var lastInclineCommandAt = Date.distantPast
     private var lastCommandAt = Date.distantPast
     private var pendingIncline: Double?
@@ -206,7 +207,7 @@ public final class BridgeController {
             self?.handleControl(opcode, payload) ?? 0x02
         }
         peripheral.onSubscribed = { [weak self] subscribed in
-            guard let self else { return }
+            guard let self, snapshot.zwiftSubscribed != subscribed else { return }
             snapshot.zwiftSubscribed = subscribed
             log("ZWIFT \(subscribed ? "subscribed" : "unsubscribed")")
             publish()
@@ -218,7 +219,12 @@ public final class BridgeController {
             if key.hasPrefix("2A53") { snapshot.zwiftCadenceSubscribed = subscribed }
             if key.hasPrefix("2A37") { snapshot.zwiftHRSubscribed = subscribed }
             if key.hasPrefix("2AD9") { snapshot.zwiftControlSubscribed = subscribed }
-            log("ZWIFT \(uuid) \(subscribed ? "on" : "off")")
+            let status =
+                "speed=\(snapshot.zwiftSpeedSubscribed) cadence=\(snapshot.zwiftCadenceSubscribed) hr=\(snapshot.zwiftHRSubscribed) control=\(snapshot.zwiftControlSubscribed)"
+            if status != lastZwiftStatusLog {
+                lastZwiftStatusLog = status
+                log("ZWIFT STATUS \(status)")
+            }
             publish()
         }
         peripheral.log = { [weak self] message in
@@ -245,6 +251,7 @@ public final class BridgeController {
             }
             if cadence == nil {
                 currentCadence = nil
+                lastLoggedCadence = nil
                 snapshot.cadenceMeasured = false
                 latestMetrics.cadence = 0
                 snapshot.metrics.cadence = 0
@@ -285,8 +292,8 @@ public final class BridgeController {
         snapshot.cadenceMeasured = true
         latestMetrics.cadence = cadence
         snapshot.metrics.cadence = cadence
-        if Date().timeIntervalSince(lastCadenceLog) >= 5.0 {
-            lastCadenceLog = Date()
+        if lastLoggedCadence != cadence {
+            lastLoggedCadence = cadence
             log("CADENCE \(cadence) spm")
         }
         peripheral.update(latestMetrics)

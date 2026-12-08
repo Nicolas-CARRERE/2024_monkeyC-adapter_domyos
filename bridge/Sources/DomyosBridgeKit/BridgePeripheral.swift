@@ -10,8 +10,16 @@ public final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
     private var advertisingRequested = false
     public private(set) var advertisedName = "DomyosBridge"
     private var timer: Timer?
+    private struct LoggedTX: Equatable {
+        var speed: Double
+        var incline: Double
+        var cadence: UInt8
+        var heartRate: UInt8?
+    }
+
     private var latest = BridgeMetrics.zero
     private var lastUpdate = Date.distantPast
+    private var lastLoggedTX: LoggedTX?
     private let allowControl: Bool
 
     public var onControl: ((UInt8, Data) -> UInt8)?
@@ -29,6 +37,7 @@ public final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
         timer?.invalidate()
         timer = nil
         advertisingRequested = false
+        lastLoggedTX = nil
         manager.stopAdvertising()
         manager.removeAllServices()
     }
@@ -168,9 +177,7 @@ public final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
         onSubscribed?(false)
     }
 
-    public func peripheralManagerIsReady(toUpdateSubscribers peripheral: CBPeripheralManager) {
-        log("READY to update")
-    }
+    public func peripheralManagerIsReady(toUpdateSubscribers peripheral: CBPeripheralManager) {}
 
     public func peripheralManager(_ peripheral: CBPeripheralManager, didReceiveRead request: CBATTRequest) {
         guard let value = request.characteristic.value else {
@@ -220,7 +227,14 @@ public final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
                 FTMSPackets.rscMeasurement(metrics), for: self.rscData, onSubscribedCentrals: nil)
             _ = self.manager.updateValue(
                 Data([0x00, metrics.heartRate ?? 0]), for: self.heartRateMeasurement, onSubscribedCentrals: nil)
-            if ftmsOK || rscOK {
+            let tx = LoggedTX(
+                speed: metrics.speedKmh,
+                incline: metrics.inclinePercent,
+                cadence: metrics.cadence,
+                heartRate: metrics.heartRate
+            )
+            if ftmsOK || rscOK, tx != self.lastLoggedTX {
+                self.lastLoggedTX = tx
                 self.log(
                     String(
                         format: "TX %.1f km/h %.1f %% cad=%d hr=%@", metrics.speedKmh, metrics.inclinePercent,

@@ -13,8 +13,15 @@ public final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPerip
     private var pollTimer: Timer?
     private var reconnectTimer: Timer?
     private var isWriting = false
+    private struct LoggedStatus: Equatable {
+        var speed: Double
+        var incline: Double
+        var heartRate: Int?
+        var running: Bool
+    }
+
     private var lastStatusAt: Date?
-    private var lastStatusLog = Date.distantPast
+    private var lastLoggedStatus: LoggedStatus?
     private var sessionStart = Date()
     private var distanceMeters: Double = 0
     public var strideMeters: Double = 0.85
@@ -272,7 +279,7 @@ public final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPerip
         assembler.reset()
         distanceMeters = 0
         lastStatusAt = nil
-        lastStatusLog = .distantPast
+        lastLoggedStatus = nil
         sessionStart = Date()
         lastStopAt = .distantPast
         latestSpeed = 0
@@ -352,8 +359,14 @@ public final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPerip
                 distanceMeters: UInt32(min(distanceMeters, Double(UInt32.max))),
                 cadence: cadence
             )
-            if now.timeIntervalSince(lastStatusLog) >= 1.0 {
-                lastStatusLog = now
+            let logged = LoggedStatus(
+                speed: status.speedKmh,
+                incline: status.inclinePercent,
+                heartRate: status.heartRate,
+                running: status.speedKmh > 0.1
+            )
+            if logged != lastLoggedStatus {
+                lastLoggedStatus = logged
                 log(
                     String(
                         format: "STATUS %.1f km/h %.1f %% hr=%@ elapsed=%us",
@@ -402,6 +415,7 @@ public final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPerip
         assembler.reset()
         sessionInitialized = false
         latestSpeed = 0
+        lastLoggedStatus = nil
         peripheral = nil
         writeChar = nil
         notifyChar = nil
