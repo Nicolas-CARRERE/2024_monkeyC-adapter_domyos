@@ -95,3 +95,33 @@ Consequences:
 
 - The fast gate is reproducible in Docker.
 - Hardware regressions require a manual checklist until a HIL bench exists.
+
+## ADR-0006: The bridge must run on a BLE host separate from Zwift
+
+Context: a BLE controller cannot connect to the advertisements it sends
+itself. The FTMS spike advertised `DomyosBridge` from the Mac for five
+minutes; a local `CBCentralManager` scan did not see it and no central
+subscribed. This matches Apple's CoreBluetooth behaviour and the note from
+comparable projects that a BLE peripheral cannot be consumed by a fitness app
+on the same computer.
+
+Decision: run the bridge on a BLE host separate from the machine running
+Zwift. Valid hosts are:
+
+- an old Mac (Swift + CoreBluetooth, closest to the current codec);
+- an old PC running Linux (BlueZ);
+- a Raspberry Pi (BlueZ);
+- an ESP32-S3 (NimBLE);
+- a phone used as a Zwift Companion bridge (adds a phone and Wi-Fi).
+
+The "bridge on the same Mac as Zwift" deployment from ADR-0001 is dropped.
+
+Consequences:
+
+- The bridge host must be chosen before implementing the CoreBluetooth /
+  BlueZ / NimBLE adapters.
+- If the host is not macOS, the Swift protocol domain remains the reference
+  implementation and its golden frames must be ported with equivalent tests.
+- The watch still connects to the bridge over BLE, and Zwift on the Mac
+  connects to the bridge over BLE. Both are separate devices from the bridge,
+  so the loopback problem does not apply.
