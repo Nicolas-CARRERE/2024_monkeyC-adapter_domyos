@@ -24,7 +24,8 @@ enum FTMSPackets {
     }
 
     static func rscFeatureData() -> Data {
-        Data([0x00, 0x00])
+        // Instantaneous stride length, total distance, walking/running status.
+        Data([0x07, 0x00])
     }
 
     static func treadmillData(_ metrics: BridgeMetrics) -> Data {
@@ -47,9 +48,21 @@ enum FTMSPackets {
 
     static func rscMeasurement(_ metrics: BridgeMetrics) -> Data {
         let speedMs = UInt16((metrics.speedKmh / 3.6 * 256).rounded())
-        var payload: [UInt8] = [0x00]  // no stride length, no distance, no status
+        var payload: [UInt8] = [0x07]  // stride length, distance, walking/running status
         payload += le16(speedMs)
         payload.append(metrics.cadence)
+
+        let stride: UInt16
+        if metrics.cadence > 0, metrics.speedKmh > 0.1 {
+            let speedMps = metrics.speedKmh / 3.6
+            let stepsPerSecond = Double(metrics.cadence) / 60.0
+            stride = UInt16(min(Double(UInt16.max), (speedMps / stepsPerSecond * 1000).rounded()))
+        } else {
+            stride = 0
+        }
+        payload += le16(stride)
+        payload += le32(metrics.distanceMeters)
+        payload.append(metrics.speedKmh > 0.1 ? 0x01 : 0x00)
         return Data(payload)
     }
 

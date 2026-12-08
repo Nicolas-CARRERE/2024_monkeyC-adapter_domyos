@@ -30,6 +30,7 @@ public struct BridgeSnapshot: Equatable, Sendable {
     public var zwiftSpeedSubscribed = false
     public var zwiftCadenceSubscribed = false
     public var zwiftHRSubscribed = false
+    public var zwiftControlSubscribed = false
     public var lastError: String?
 
     public init() {}
@@ -213,6 +214,7 @@ public final class BridgeController {
             if key.hasPrefix("2ACD") { snapshot.zwiftSpeedSubscribed = subscribed }
             if key.hasPrefix("2A53") { snapshot.zwiftCadenceSubscribed = subscribed }
             if key.hasPrefix("2A37") { snapshot.zwiftHRSubscribed = subscribed }
+            if key.hasPrefix("2AD9") { snapshot.zwiftControlSubscribed = subscribed }
             log("ZWIFT \(uuid) \(subscribed ? "on" : "off")")
             publish()
         }
