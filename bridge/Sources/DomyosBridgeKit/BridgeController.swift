@@ -287,6 +287,10 @@ public final class BridgeController {
     }
 
     private func handleCadence(_ cadence: UInt8) {
+        // Garmin Virtual Run interleaves valid cadence with zero frames when
+        // step detection is uncertain. Ignore zeros and hold the last valid
+        // value; the treadmill estimate covers a genuinely stopped belt.
+        guard cadence > 0 else { return }
         currentCadence = cadence
         lastCadenceAt = Date()
         snapshot.cadenceMeasured = true
@@ -301,14 +305,20 @@ public final class BridgeController {
     }
 
     private func handleMetrics(_ metrics: BridgeMetrics) {
-        if Date().timeIntervalSince(lastCadenceAt) > 3.0 {
+        if Date().timeIntervalSince(lastCadenceAt) > 15.0 {
             currentCadence = nil
             snapshot.cadenceMeasured = false
         }
 
         var merged = metrics
         merged.heartRate = currentHeartRate ?? metrics.heartRate
-        merged.cadence = currentCadence ?? metrics.cadence
+        if let currentCadence {
+            merged.cadence = currentCadence
+        } else if metrics.speedKmh > 0.1 {
+            merged.cadence = metrics.cadence
+        } else {
+            merged.cadence = 0
+        }
         if settings.testCadence {
             merged.cadence = 160
         }
