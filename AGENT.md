@@ -33,6 +33,9 @@ description: "Guidelines for developers working on this Connect IQ project."
 * Add a golden-frame test for every new frame, offset or command.
 * Update `docs/protocol.md` when the protocol changes.
 * Run `docker compose --profile test run --build --rm test` before delivery.
+* Long workouts: `scripts/run-bridge.sh --start --speed 4 --incline 3`, then
+  `scripts/stop-bridge.sh`. The bridge must run on a machine separate from
+  Zwift (ADR-0006).
 
 ## Code style
 

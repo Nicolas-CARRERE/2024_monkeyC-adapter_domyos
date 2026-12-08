@@ -1,0 +1,310 @@
+import CoreBluetooth
+import DomyosProtocol
+import Foundation
+
+final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
+    private var central: CBCentralManager!
+    private var peripheral: CBPeripheral?
+    private var writeChar: CBCharacteristic?
+    private var notifyChar: CBCharacteristic?
+    private var assembler = DomyosFrameAssembler()
+    private var writeQueue: [[UInt8]] = []
+    private var writeTimer: Timer?
+    private var pollTimer: Timer?
+    private var reconnectTimer: Timer?
+    private var isWriting = false
+    private var lastStatusAt: Date?
+    private var lastStatusLog = Date.distantPast
+    private var sessionStart = Date()
+    private var distanceMeters: Double = 0
+    private var targetSpeed: Double
+    private var targetIncline: Double
+    private let autoStart: Bool
+    private var didAutoStart = false
+
+    var onMetrics: ((BridgeMetrics) -> Void)?
+    var onLog: (String) -> Void = { _ in }
+
+    init(speed: Double, incline: Double, autoStart: Bool) {
+        targetSpeed = speed
+        targetIncline = incline
+        self.autoStart = autoStart
+        super.init()
+        central = CBCentralManager(delegate: self, queue: nil)
+    }
+
+    func stopBelt() {
+        enqueue([DomyosCommand.stop])
+        log("STOP requested")
+    }
+
+    func disconnect() {
+        cleanup()
+        if let peripheral {
+            central.cancelPeripheralConnection(peripheral)
+        }
+    }
+
+    func handleControl(_ opcode: UInt8, _ payload: Data) {
+        switch opcode {
+        case 0x02:
+            guard payload.count >= 2 else { return }
+            let raw = UInt16(payload[payload.startIndex]) | (UInt16(payload[payload.startIndex + 1]) << 8)
+            let speed = min(18, max(0, Double(raw) / 100))
+            targetSpeed = speed
+            enqueue([DomyosCommand.forceSpeedIncline(speedKmh: speed, inclinePercent: targetIncline)])
+            log(String(format: "CONTROL speed %.1f km/h", speed))
+        case 0x03:
+            guard payload.count >= 2 else { return }
+            let raw = UInt16(payload[payload.startIndex]) | (UInt16(payload[payload.startIndex + 1]) << 8)
+            let incline = min(10, max(0, Double(Int16(bitPattern: raw)) / 10))
+            targetIncline = incline
+            enqueue([DomyosCommand.forceSpeedIncline(speedKmh: targetSpeed, inclinePercent: incline)])
+            log(String(format: "CONTROL incline %.1f %%", incline))
+        case 0x07:
+            startBelt()
+        case 0x08, 0x01:
+            stopBelt()
+        default:
+            log("CONTROL opcode 0x\(String(format: "%02X", opcode)) ignored")
+        }
+    }
+
+    private func startBelt() {
+        guard peripheral != nil, writeChar != nil else {
+            log("START ignored: treadmill not connected")
+            return
+        }
+        enqueue(DomyosCommand.startChunks(speedKmh: targetSpeed, inclinePercent: targetIncline))
+        log(String(format: "START requested at %.1f km/h, %.1f %%", targetSpeed, targetIncline))
+    }
+
+    private func log(_ message: String) {
+        onLog(message)
+    }
+
+    // MARK: - CBCentralManagerDelegate
+
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        log("CENTRAL STATE \(central.state.rawValue)")
+        guard central.state == .poweredOn else { return }
+        scan()
+    }
+
+    private func scan() {
+        guard peripheral == nil else { return }
+        log("SCAN for Domyos-...")
+        central.scanForPeripherals(
+            withServices: nil,
+            options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]
+        )
+    }
+
+    func centralManager(
+        _ central: CBCentralManager,
+        didDiscover peripheral: CBPeripheral,
+        advertisementData: [String: Any],
+        rssi rssiValue: NSNumber
+    ) {
+        let name = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? peripheral.name ?? ""
+        guard name.hasPrefix("Domyos"), self.peripheral == nil else { return }
+        log("FOUND \(name) rssi=\(rssiValue)")
+        self.peripheral = peripheral
+        peripheral.delegate = self
+        central.stopScan()
+        central.connect(peripheral, options: nil)
+    }
+
+    func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        log("CONNECTED \(peripheral.name ?? "?")")
+        peripheral.discoverServices([CBUUID(string: DomyosUUID.service)])
+    }
+
+    func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+        log("CONNECT FAILED \(String(describing: error))")
+        self.peripheral = nil
+        scheduleReconnect()
+    }
+
+    func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+        log("DISCONNECTED \(String(describing: error))")
+        cleanup()
+        scheduleReconnect()
+    }
+
+    private func scheduleReconnect() {
+        reconnectTimer?.invalidate()
+        reconnectTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: false) { [weak self] _ in
+            self?.reconnectTimer = nil
+            self?.scan()
+        }
+    }
+
+    // MARK: - CBPeripheralDelegate
+
+    func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+        if let error {
+            log("SERVICE ERROR \(error)")
+            return
+        }
+        for service in peripheral.services ?? [] {
+            peripheral.discoverCharacteristics(
+                [
+                    CBUUID(string: DomyosUUID.writeCharacteristic),
+                    CBUUID(string: DomyosUUID.notifyCharacteristic),
+                ],
+                for: service
+            )
+        }
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        if let error {
+            log("CHARACTERISTIC ERROR \(error)")
+            return
+        }
+        for characteristic in service.characteristics ?? [] {
+            let uuid = characteristic.uuid.uuidString.uppercased()
+            if uuid.hasPrefix("49535343-8841") {
+                writeChar = characteristic
+            } else if uuid.hasPrefix("49535343-1E4D") {
+                notifyChar = characteristic
+                peripheral.setNotifyValue(true, for: characteristic)
+            }
+        }
+        if writeChar != nil, notifyChar != nil {
+            log("GATT READY")
+        }
+    }
+
+    func peripheral(
+        _ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?
+    ) {
+        if let error {
+            log("NOTIFY ERROR \(error)")
+            return
+        }
+        guard characteristic.isNotifying else { return }
+        log("NOTIFICATIONS ON")
+        beginSession()
+    }
+
+    private func beginSession() {
+        assembler.reset()
+        distanceMeters = 0
+        lastStatusAt = nil
+        lastStatusLog = .distantPast
+        sessionStart = Date()
+        enqueue(DomyosCommand.baseInit)
+        startPolling()
+        if autoStart && !didAutoStart {
+            didAutoStart = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { [weak self] in
+                self?.startBelt()
+            }
+        }
+    }
+
+    private func startPolling() {
+        pollTimer?.invalidate()
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            self?.enqueue([DomyosCommand.noOp])
+        }
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
+        if let error {
+            log("NOTIFY VALUE ERROR \(error)")
+            return
+        }
+        guard let data = characteristic.value else { return }
+        let frames = assembler.append(Array(data))
+        for frame in frames where frame.count == 26 && frame[0] == 0xF0 && frame[1] == 0xBC {
+            handleStatusFrame(frame)
+        }
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
+        if let error {
+            log("WRITE ERROR \(error)")
+        }
+    }
+
+    private func handleStatusFrame(_ frame: [UInt8]) {
+        do {
+            let status = try TreadmillStatus(frame: frame)
+            let now = Date()
+            if let lastStatusAt {
+                let dt = max(0, now.timeIntervalSince(lastStatusAt))
+                distanceMeters += max(0, status.speedKmh / 3.6 * dt)
+            }
+            lastStatusAt = now
+
+            let cadence: UInt8
+            if status.speedKmh > 0.1 {
+                let stepsPerSecond = status.speedKmh / 3.6 / 0.85
+                cadence = UInt8(min(220, max(0, Int((stepsPerSecond * 60).rounded()))))
+            } else {
+                cadence = 0
+            }
+
+            let metrics = BridgeMetrics(
+                speedKmh: status.speedKmh,
+                inclinePercent: status.inclinePercent,
+                heartRate: status.heartRate.flatMap { UInt8(exactly: $0) },
+                elapsedSeconds: UInt16(clamping: Int(Date().timeIntervalSince(sessionStart))),
+                distanceMeters: UInt32(min(distanceMeters, Double(UInt32.max))),
+                cadence: cadence
+            )
+            if now.timeIntervalSince(lastStatusLog) >= 1.0 {
+                lastStatusLog = now
+                log(
+                    String(
+                        format: "STATUS %.1f km/h %.1f %% hr=%@ elapsed=%us",
+                        status.speedKmh,
+                        status.inclinePercent,
+                        status.heartRate.map(String.init) ?? "-",
+                        status.elapsedSeconds
+                    )
+                )
+            }
+            onMetrics?(metrics)
+        } catch {
+            log("STATUS FRAME REJECTED \(error)")
+        }
+    }
+
+    // MARK: - Write queue
+
+    private func enqueue(_ frames: [[UInt8]]) {
+        writeQueue.append(contentsOf: frames)
+        pumpWrites()
+    }
+
+    private func pumpWrites() {
+        guard !isWriting, let peripheral, let writeChar, !writeQueue.isEmpty else { return }
+        isWriting = true
+        let frame = writeQueue.removeFirst()
+        peripheral.writeValue(Data(frame), for: writeChar, type: .withResponse)
+        writeTimer?.invalidate()
+        writeTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: false) { [weak self] _ in
+            self?.isWriting = false
+            self?.writeTimer = nil
+            self?.pumpWrites()
+        }
+    }
+
+    private func cleanup() {
+        pollTimer?.invalidate()
+        pollTimer = nil
+        writeTimer?.invalidate()
+        writeTimer = nil
+        isWriting = false
+        writeQueue.removeAll()
+        assembler.reset()
+        peripheral = nil
+        writeChar = nil
+        notifyChar = nil
+        lastStatusAt = nil
+    }
+}

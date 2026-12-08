@@ -102,6 +102,25 @@ Containerised test run:
 docker compose --profile test run --build --rm test
 ```
 
+### Run a workout
+
+The bridge connects to the treadmill and advertises `DomyosBridge` to Zwift.
+It must be running before the workout: the init sequence sets speed and incline
+to zero.
+
+```bash
+# start at 4 km/h and 3 % incline
+scripts/run-bridge.sh --start --speed 4 --incline 3
+
+# stop the belt and the bridge
+scripts/stop-bridge.sh
+```
+
+`run-bridge.sh` builds the release binary if needed, detaches it with
+`nohup`, and writes a PID file. The log is
+`~/Library/Logs/DomyosBridge.log`. Use two machines: one for the bridge, one
+for Zwift (ADR-0006).
+
 ## Testing
 
 - Swift domain tests: `scripts/test.sh` (or `cd bridge && swift test`).

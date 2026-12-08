@@ -1,0 +1,196 @@
+import CoreBluetooth
+import Foundation
+
+final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
+    private var manager: CBPeripheralManager!
+    private var treadmillData: CBMutableCharacteristic!
+    private var rscData: CBMutableCharacteristic!
+    private var controlPoint: CBMutableCharacteristic!
+    private var advertisingRequested = false
+    private var timer: Timer?
+    private var latest = BridgeMetrics.zero
+    private var lastUpdate = Date.distantPast
+    private let allowControl: Bool
+
+    var onControl: ((UInt8, Data) -> Void)?
+    var log: (String) -> Void = { _ in }
+
+    init(allowControl: Bool) {
+        self.allowControl = allowControl
+        super.init()
+        manager = CBPeripheralManager(delegate: self, queue: nil)
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        manager.stopAdvertising()
+        manager.removeAllServices()
+    }
+
+    func update(_ metrics: BridgeMetrics) {
+        latest = metrics
+        lastUpdate = Date()
+    }
+
+    func peripheralManagerDidUpdateState(_ peripheral: CBPeripheralManager) {
+        log("PERIPHERAL STATE \(peripheral.state.rawValue)")
+        guard peripheral.state == .poweredOn else { return }
+        addServices()
+    }
+
+    private func addServices() {
+        let ftms = CBMutableService(type: CBUUID(string: "1826"), primary: true)
+
+        let feature = CBMutableCharacteristic(
+            type: CBUUID(string: "2ACC"),
+            properties: [.read],
+            value: FTMSPackets.featureData(),
+            permissions: [.readable]
+        )
+        treadmillData = CBMutableCharacteristic(
+            type: CBUUID(string: "2ACD"),
+            properties: [.notify],
+            value: nil,
+            permissions: []
+        )
+        let speedRange = CBMutableCharacteristic(
+            type: CBUUID(string: "2AD4"),
+            properties: [.read],
+            value: FTMSPackets.speedRangeData(),
+            permissions: [.readable]
+        )
+        let inclineRange = CBMutableCharacteristic(
+            type: CBUUID(string: "2AD5"),
+            properties: [.read],
+            value: FTMSPackets.inclineRangeData(),
+            permissions: [.readable]
+        )
+        controlPoint = CBMutableCharacteristic(
+            type: CBUUID(string: "2AD9"),
+            properties: [.write, .indicate],
+            value: nil,
+            permissions: [.writeable]
+        )
+        ftms.characteristics = [feature, treadmillData, speedRange, inclineRange, controlPoint]
+
+        let rsc = CBMutableService(type: CBUUID(string: "1814"), primary: true)
+        let rscFeature = CBMutableCharacteristic(
+            type: CBUUID(string: "2A54"),
+            properties: [.read],
+            value: FTMSPackets.rscFeatureData(),
+            permissions: [.readable]
+        )
+        rscData = CBMutableCharacteristic(
+            type: CBUUID(string: "2A53"),
+            properties: [.notify],
+            value: nil,
+            permissions: []
+        )
+        rsc.characteristics = [rscFeature, rscData]
+
+        manager.add(ftms)
+        manager.add(rsc)
+    }
+
+    func peripheralManager(_ peripheral: CBPeripheralManager, didAdd service: CBService, error: Error?) {
+        if let error {
+            log("ADD ERROR \(service.uuid): \(error)")
+            return
+        }
+        log("ADDED \(service.uuid)")
+        guard !advertisingRequested else { return }
+        advertisingRequested = true
+        manager.startAdvertising([
+            CBAdvertisementDataLocalNameKey: "DomyosBridge",
+            CBAdvertisementDataServiceUUIDsKey: [CBUUID(string: "1826"), CBUUID(string: "1814")],
+        ])
+    }
+
+    func peripheralManagerDidStartAdvertising(_ peripheral: CBPeripheralManager, error: Error?) {
+        if let error {
+            log("ADV ERROR \(error)")
+        } else {
+            log("ADVERTISING as DomyosBridge")
+        }
+    }
+
+    func peripheralManager(
+        _ peripheral: CBPeripheralManager,
+        central: CBCentral,
+        didSubscribeTo characteristic: CBCharacteristic
+    ) {
+        log("SUBSCRIBE \(characteristic.uuid) central=\(central.identifier)")
+        startTimerIfNeeded()
+    }
+
+    func peripheralManager(
+        _ peripheral: CBPeripheralManager,
+        central: CBCentral,
+        didUnsubscribeFrom characteristic: CBCharacteristic
+    ) {
+        log("UNSUBSCRIBE \(characteristic.uuid) central=\(central.identifier)")
+    }
+
+    func peripheralManagerIsReady(toUpdateSubscribers peripheral: CBPeripheralManager) {
+        log("READY to update")
+    }
+
+    func peripheralManager(_ peripheral: CBPeripheralManager, didReceiveRead request: CBATTRequest) {
+        guard let value = request.characteristic.value else {
+            peripheral.respond(to: request, withResult: .success)
+            return
+        }
+        guard request.offset <= value.count else {
+            peripheral.respond(to: request, withResult: .invalidOffset)
+            return
+        }
+        request.value = value.subdata(in: request.offset..<value.count)
+        peripheral.respond(to: request, withResult: .success)
+    }
+
+    func peripheralManager(_ peripheral: CBPeripheralManager, didReceiveWrite requests: [CBATTRequest]) {
+        for request in requests {
+            let value = request.value ?? Data()
+            log("WRITE \(request.characteristic.uuid) \(hex(value))")
+            peripheral.respond(to: request, withResult: .success)
+
+            guard request.characteristic.uuid == CBUUID(string: "2AD9"), let opcode = value.first else {
+                continue
+            }
+            let result: UInt8
+            if allowControl || opcode == 0x00 || opcode == 0x01 {
+                result = 0x01
+                onControl?(opcode, Data(value.dropFirst()))
+            } else {
+                result = 0x02  // opcode not supported in read-only mode
+            }
+            let response = Data([0x80, opcode, result])
+            _ = manager.updateValue(response, for: controlPoint, onSubscribedCentrals: nil)
+        }
+    }
+
+    private func startTimerIfNeeded() {
+        guard timer == nil else { return }
+        log("FTMS/RSC UPDATE START")
+        timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            let fresh = Date().timeIntervalSince(self.lastUpdate) < 2.0
+            let metrics = fresh ? self.latest : .zero
+            let ftmsOK = self.manager.updateValue(
+                FTMSPackets.treadmillData(metrics), for: self.treadmillData, onSubscribedCentrals: nil)
+            let rscOK = self.manager.updateValue(
+                FTMSPackets.rscMeasurement(metrics), for: self.rscData, onSubscribedCentrals: nil)
+            if ftmsOK || rscOK {
+                self.log(
+                    String(
+                        format: "TX %.1f km/h %.1f %% hr=%@", metrics.speedKmh, metrics.inclinePercent,
+                        metrics.heartRate.map(String.init) ?? "-"))
+            }
+        }
+    }
+
+    private func hex(_ data: Data) -> String {
+        data.map { String(format: "%02X", $0) }.joined(separator: " ")
+    }
+}
