@@ -15,7 +15,9 @@ struct ControlsView: View {
                             model.startBelt()
                         } label: {
                             Label("Start", systemImage: "play.fill")
-                                .frame(maxWidth: .infinity)
+                                .font(.title3.bold())
+                                .frame(maxWidth: .infinity, minHeight: 64)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(.green)
@@ -25,7 +27,9 @@ struct ControlsView: View {
                             model.stopBelt()
                         } label: {
                             Label("Stop", systemImage: "stop.fill")
-                                .frame(maxWidth: .infinity)
+                                .font(.title3.bold())
+                                .frame(maxWidth: .infinity, minHeight: 64)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(.orange)
@@ -62,7 +66,9 @@ struct ControlsView: View {
                         model.emergencyStop()
                     } label: {
                         Label("Emergency stop", systemImage: "exclamationmark.octagon.fill")
-                            .frame(maxWidth: .infinity)
+                            .font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: 64)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(.red)
@@ -77,6 +83,20 @@ struct ControlsView: View {
                 .padding()
             }
             .navigationTitle("Controls")
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        model.showSensorSheet = true
+                    } label: {
+                        Image(systemName: "antenna.radiowaves.left.and.right")
+                    }
+                    .accessibilityLabel("Pair sensors")
+                }
+            }
+            .sheet(isPresented: $model.showSensorSheet) {
+                SensorPairingView()
+                    .environmentObject(model)
+            }
         }
     }
 
@@ -99,14 +119,18 @@ struct ControlsView: View {
             HStack(spacing: 16) {
                 Button(action: minus) {
                     Image(systemName: "minus")
-                        .frame(maxWidth: .infinity)
+                        .font(.title2.bold())
+                        .frame(maxWidth: .infinity, minHeight: 72)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.bordered)
                 .disabled(!enabled)
 
                 Button(action: plus) {
                     Image(systemName: "plus")
-                        .frame(maxWidth: .infinity)
+                        .font(.title2.bold())
+                        .frame(maxWidth: .infinity, minHeight: 72)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.bordered)
                 .disabled(!enabled)

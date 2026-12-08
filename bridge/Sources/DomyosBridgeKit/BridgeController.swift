@@ -11,7 +11,6 @@ public struct BridgeSettings: Equatable, Sendable {
     public var strideMeters: Double = 0.85
     public var targetSpeedKmh: Double = 4
     public var targetInclinePercent: Double = 0
-    public var heartRateSourceName: String?
 
     public init() {}
 }
@@ -24,6 +23,7 @@ public struct BridgeSnapshot: Equatable, Sendable {
     public var targetSpeedKmh = 4.0
     public var targetInclinePercent = 0.0
     public var heartRateSource: String?
+    public var cadenceSource: String?
     public var lastError: String?
 
     public init() {}
@@ -32,10 +32,12 @@ public struct BridgeSnapshot: Equatable, Sendable {
 public final class BridgeController {
     public var onSnapshot: ((BridgeSnapshot) -> Void)?
     public var onLog: ((String) -> Void)?
+    public var onSensorCandidates: (([SensorCandidate]) -> Void)?
+    public var onSensorSelection: ((SensorCandidate?, SensorCandidate?) -> Void)?
 
     private let peripheral: BridgePeripheral
     private let treadmill: TreadmillCentral
-    private let heartRate: HeartRateCentral
+    private let sensors: SensorHub
     private var settings: BridgeSettings
     private var inclinePolicy: InclinePolicy
     private var snapshot = BridgeSnapshot()
@@ -62,7 +64,7 @@ public final class BridgeController {
             incline: settings.targetInclinePercent,
             autoStart: false
         )
-        heartRate = HeartRateCentral(preferredName: settings.heartRateSourceName)
+        sensors = SensorHub()
         treadmill.strideMeters = settings.strideMeters
         snapshot.autoIncline = settings.autoIncline
         snapshot.targetSpeedKmh = settings.targetSpeedKmh
@@ -73,7 +75,7 @@ public final class BridgeController {
     public func start() {
         guard !started else { return }
         started = true
-        heartRate.start()
+        sensors.start()
         log("CONTROLLER ready")
         publish()
     }
@@ -83,11 +85,13 @@ public final class BridgeController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             self.treadmill.disconnect()
             self.peripheral.stop()
-            self.heartRate.stop()
+            self.sensors.stop()
         }
     }
 
     public func startBelt() {
+        snapshot.targetSpeedKmh = treadmill.targetSpeedKmh
+        snapshot.targetInclinePercent = treadmill.targetInclinePercent
         treadmill.startBelt()
         lastCommandAt = Date()
         log("START belt")
@@ -197,29 +201,49 @@ public final class BridgeController {
             self?.log("BRIDGE \(message)")
         }
 
-        heartRate.onHeartRate = { [weak self] heartRate in
+        sensors.onHeartRate = { [weak self] heartRate in
             self?.handleHeartRate(heartRate)
         }
-        heartRate.onCadence = { [weak self] cadence in
+        sensors.onCadence = { [weak self] cadence in
             self?.handleCadence(cadence)
         }
-        heartRate.onSourceChanged = { [weak self] name in
+        sensors.onCandidatesChanged = { [weak self] candidates in
+            self?.onSensorCandidates?(candidates)
+        }
+        sensors.onSourceChanged = { [weak self] heartRate, cadence in
             guard let self else { return }
-            snapshot.heartRateSource = name
-            if name == nil {
+            snapshot.heartRateSource = heartRate?.name
+            snapshot.cadenceSource = cadence?.name
+            if heartRate == nil {
                 currentHeartRate = nil
-                currentCadence = nil
                 latestMetrics.heartRate = nil
-                latestMetrics.cadence = 0
                 snapshot.metrics.heartRate = nil
+            }
+            if cadence == nil {
+                currentCadence = nil
+                latestMetrics.cadence = 0
                 snapshot.metrics.cadence = 0
             }
-            log("SENSOR SOURCE \(name ?? "none")")
+            log("SENSORS HR=\(heartRate?.name ?? "none") CAD=\(cadence?.name ?? "none")")
+            onSensorSelection?(heartRate, cadence)
+            peripheral.update(latestMetrics)
             publish()
         }
-        heartRate.onLog = { [weak self] message in
-            self?.log("HR \(message)")
+        sensors.onLog = { [weak self] message in
+            self?.log("SENSOR \(message)")
         }
+    }
+
+    public func selectHeartRate(_ id: String?) {
+        sensors.selectHeartRate(id)
+    }
+
+    public func selectCadence(_ id: String?) {
+        sensors.selectCadence(id)
+    }
+
+    public func rescanSensors() {
+        sensors.rescan()
     }
 
     private func handleHeartRate(_ heartRate: UInt8) {
@@ -247,7 +271,9 @@ public final class BridgeController {
 
         let now = Date()
         if now.timeIntervalSince(lastCommandAt) > 1.5 {
-            if abs(metrics.speedKmh - snapshot.targetSpeedKmh) > 0.3 {
+            // Do not overwrite the target with 0 when the belt stops: the app
+            // needs the last target for the next start.
+            if metrics.speedKmh > 0.1, abs(metrics.speedKmh - snapshot.targetSpeedKmh) > 0.3 {
                 snapshot.targetSpeedKmh = metrics.speedKmh
                 log(String(format: "CONSOLE speed %.1f km/h", metrics.speedKmh))
             }

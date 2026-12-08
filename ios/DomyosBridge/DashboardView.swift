@@ -27,19 +27,54 @@ struct DashboardView: View {
                         metricCard("Cadence", cadenceText, "figure.run")
                     }
 
-                    VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             statusChip("Treadmill", connected: snapshot.treadmillConnected)
                             statusChip("Zwift", connected: snapshot.zwiftSubscribed)
+                            Spacer()
+                        }
+                        HStack {
                             statusChip("HR", connected: snapshot.heartRateSource != nil)
+                            statusChip("Cadence", connected: snapshot.cadenceSource != nil)
+                            Spacer()
                         }
                         if let source = snapshot.heartRateSource {
-                            Text("HR source: \(source)")
+                            Text("HR: \(source)")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        if let source = snapshot.cadenceSource {
+                            Text("Cadence: \(source)")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+
+                    if snapshot.heartRateSource == nil || snapshot.cadenceSource == nil {
+                        Button {
+                            model.showSensorSheet = true
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "antenna.radiowaves.left.and.right")
+                                    .font(.title2)
+                                    .foregroundStyle(.orange)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Pair sensors")
+                                        .font(.headline)
+                                    Text("Heart rate and cadence")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(14)
+                            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                        }
+                        .buttonStyle(.plain)
+                    }
 
                     HStack(spacing: 12) {
                         targetCard("Target speed", String(format: "%.1f km/h", snapshot.targetSpeedKmh))
@@ -63,6 +98,20 @@ struct DashboardView: View {
                 .padding()
             }
             .navigationTitle("Domyos Bridge")
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        model.showSensorSheet = true
+                    } label: {
+                        Image(systemName: "antenna.radiowaves.left.and.right")
+                    }
+                    .accessibilityLabel("Pair sensors")
+                }
+            }
+            .sheet(isPresented: $model.showSensorSheet) {
+                SensorPairingView()
+                    .environmentObject(model)
+            }
         }
     }
 

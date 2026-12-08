@@ -23,6 +23,10 @@ public final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPerip
     private let autoStart: Bool
     private var didAutoStart = false
     private var isStopping = false
+    private var sessionInitialized = false
+    private var lastStopAt = Date.distantPast
+    private var latestSpeed = 0.0
+    private var pendingStart: DispatchWorkItem?
 
     public var onMetrics: ((BridgeMetrics) -> Void)?
     public var onLog: (String) -> Void = { _ in }
@@ -45,6 +49,10 @@ public final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPerip
     }
 
     public func stopBelt() {
+        pendingStart?.cancel()
+        pendingStart = nil
+        lastStopAt = Date()
+        sessionInitialized = false
         enqueue([DomyosCommand.stop])
         log("STOP requested")
     }
@@ -115,6 +123,25 @@ public final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPerip
         guard peripheral != nil, writeChar != nil else {
             log("START ignored: treadmill not connected")
             return
+        }
+
+        let delay = max(0, 1.0 - Date().timeIntervalSince(lastStopAt))
+        if delay > 0 {
+            pendingStart?.cancel()
+            let item = DispatchWorkItem { [weak self] in
+                self?.pendingStart = nil
+                self?.startBelt()
+            }
+            pendingStart = item
+            log(String(format: "START delayed %.1f s for motor re-arm", delay))
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+            return
+        }
+
+        if !sessionInitialized {
+            enqueue(DomyosCommand.baseInit)
+            sessionInitialized = true
+            log("RE-INIT before start")
         }
         enqueue(DomyosCommand.startChunks(speedKmh: targetSpeed, inclinePercent: targetIncline))
         log(String(format: "START requested at %.1f km/h, %.1f %%", targetSpeed, targetIncline))
@@ -247,6 +274,9 @@ public final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPerip
         lastStatusAt = nil
         lastStatusLog = .distantPast
         sessionStart = Date()
+        lastStopAt = .distantPast
+        latestSpeed = 0
+        sessionInitialized = true
         enqueue(DomyosCommand.baseInit)
         startPolling()
         if autoStart && !didAutoStart {
@@ -288,6 +318,14 @@ public final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPerip
     private func handleStatusFrame(_ frame: [UInt8]) {
         do {
             let status = try TreadmillStatus(frame: frame)
+            let wasRunning = latestSpeed > 0.1
+            latestSpeed = status.speedKmh
+            if wasRunning, status.speedKmh < 0.1 {
+                // The belt was stopped from the console or by a safety event:
+                // the next start must re-run the init sequence.
+                sessionInitialized = false
+                lastStopAt = Date()
+            }
             if frame[22] != 0 {
                 onConsoleEvent?(frame[22])
             }
@@ -353,6 +391,8 @@ public final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPerip
     }
 
     private func cleanup() {
+        pendingStart?.cancel()
+        pendingStart = nil
         pollTimer?.invalidate()
         pollTimer = nil
         writeTimer?.invalidate()
@@ -360,6 +400,8 @@ public final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPerip
         isWriting = false
         writeQueue.removeAll()
         assembler.reset()
+        sessionInitialized = false
+        latestSpeed = 0
         peripheral = nil
         writeChar = nil
         notifyChar = nil

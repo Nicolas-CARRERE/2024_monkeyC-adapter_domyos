@@ -59,6 +59,10 @@ struct SettingsView: View {
                     LabeledContent("Treadmill", value: model.snapshot.treadmillConnected ? "Connected" : "Disconnected")
                     LabeledContent("Zwift", value: model.snapshot.zwiftSubscribed ? "Subscribed" : "Waiting")
                     LabeledContent("Heart rate source", value: model.snapshot.heartRateSource ?? "None")
+                    LabeledContent("Cadence source", value: model.snapshot.cadenceSource ?? "None")
+                    Button("Pair sensors") {
+                        model.showSensorSheet = true
+                    }
                 }
 
                 Section("Bridge") {
@@ -73,6 +77,10 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Settings")
+            .sheet(isPresented: $model.showSensorSheet) {
+                SensorPairingView()
+                    .environmentObject(model)
+            }
         }
     }
 
