@@ -22,6 +22,7 @@ public final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPerip
     private var targetIncline: Double
     private let autoStart: Bool
     private var didAutoStart = false
+    private var isStopping = false
 
     public var onMetrics: ((BridgeMetrics) -> Void)?
     public var onLog: (String) -> Void = { _ in }
@@ -49,6 +50,7 @@ public final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPerip
     }
 
     public func disconnect() {
+        isStopping = true
         onConnectionChanged?(false)
         cleanup()
         if let peripheral {
@@ -126,12 +128,12 @@ public final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPerip
 
     public func centralManagerDidUpdateState(_ central: CBCentralManager) {
         log("CENTRAL STATE \(central.state.rawValue)")
-        guard central.state == .poweredOn else { return }
+        guard central.state == .poweredOn, !isStopping else { return }
         scan()
     }
 
     private func scan() {
-        guard peripheral == nil else { return }
+        guard peripheral == nil, !isStopping else { return }
         log("SCAN for Domyos-...")
         central.scanForPeripherals(
             withServices: nil,
@@ -163,7 +165,9 @@ public final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPerip
         log("CONNECT FAILED \(String(describing: error))")
         onConnectionChanged?(false)
         self.peripheral = nil
-        scheduleReconnect()
+        if !isStopping {
+            scheduleReconnect()
+        }
     }
 
     public func centralManager(
@@ -172,10 +176,13 @@ public final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPerip
         log("DISCONNECTED \(String(describing: error))")
         onConnectionChanged?(false)
         cleanup()
-        scheduleReconnect()
+        if !isStopping {
+            scheduleReconnect()
+        }
     }
 
     private func scheduleReconnect() {
+        guard !isStopping else { return }
         reconnectTimer?.invalidate()
         reconnectTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: false) { [weak self] _ in
             self?.reconnectTimer = nil

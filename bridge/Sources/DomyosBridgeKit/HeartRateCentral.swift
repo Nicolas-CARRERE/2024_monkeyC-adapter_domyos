@@ -13,6 +13,7 @@ public final class HeartRateCentral: NSObject, CBCentralManagerDelegate, CBPerip
     private var selectionTimer: Timer?
     private var fallback: (peripheral: CBPeripheral, name: String)?
     private var sourceName: String?
+    private var isStopping = false
     private let preferredName: String?
 
     public var onHeartRate: ((UInt8) -> Void)?
@@ -27,12 +28,14 @@ public final class HeartRateCentral: NSObject, CBCentralManagerDelegate, CBPerip
     }
 
     public func start() {
+        isStopping = false
         if central.state == .poweredOn {
             scan()
         }
     }
 
     public func stop() {
+        isStopping = true
         selectionTimer?.invalidate()
         selectionTimer = nil
         reconnectTimer?.invalidate()
@@ -51,12 +54,12 @@ public final class HeartRateCentral: NSObject, CBCentralManagerDelegate, CBPerip
 
     public func centralManagerDidUpdateState(_ central: CBCentralManager) {
         log("SENSOR CENTRAL STATE \(central.state.rawValue)")
-        guard central.state == .poweredOn else { return }
+        guard central.state == .poweredOn, !isStopping else { return }
         scan()
     }
 
     private func scan() {
-        guard peripheral == nil else { return }
+        guard peripheral == nil, !isStopping else { return }
         fallback = nil
         log("SENSOR SCAN")
         central.scanForPeripherals(
@@ -116,7 +119,9 @@ public final class HeartRateCentral: NSObject, CBCentralManagerDelegate, CBPerip
     public func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
         log("SENSOR CONNECT FAILED \(String(describing: error))")
         resetConnection()
-        scheduleReconnect()
+        if !isStopping {
+            scheduleReconnect()
+        }
     }
 
     public func centralManager(
@@ -125,7 +130,9 @@ public final class HeartRateCentral: NSObject, CBCentralManagerDelegate, CBPerip
         log("SENSOR DISCONNECTED \(String(describing: error))")
         resetConnection()
         onSourceChanged?(nil)
-        scheduleReconnect()
+        if !isStopping {
+            scheduleReconnect()
+        }
     }
 
     private func resetConnection() {
@@ -137,6 +144,7 @@ public final class HeartRateCentral: NSObject, CBCentralManagerDelegate, CBPerip
     }
 
     private func scheduleReconnect() {
+        guard !isStopping else { return }
         reconnectTimer?.invalidate()
         reconnectTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: false) { [weak self] _ in
             self?.reconnectTimer = nil
