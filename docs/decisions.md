@@ -83,18 +83,21 @@ hardware adapters (CoreBluetooth, the treadmill, the watch, Zwift).
 
 Decision:
 
-- The protocol domain is pure Swift with no I/O and is covered by XCTest
+- The protocol domain is pure Swift with no I/O and is covered by Swift Testing
   golden-frame, checksum, command-building and frame-assembly tests.
-- CoreBluetooth adapters are thin and tested manually / with hardware-in-the-
-  loop scripts.
-- `compose.yaml` runs the pure domain tests in a Swift container; hardware
-  tests are excluded from CI and documented as an explicit exception in the
-  project README.
+- `DomyosBridgeKit` contains the CoreBluetooth adapters, the incline policy,
+  heart-rate/cadence parsing and the control state. Its tests run on macOS.
+- `compose.yaml` runs the pure protocol tests in a Linux Swift container.
+  CoreBluetooth and the iOS UI cannot build there; they are covered by
+  `scripts/test.sh` on macOS (including an iOS UI typecheck) and by the
+  hardware checklist.
+- Hardware tests (real treadmill, watch, Zwift) are manual and kept out of CI.
 
 Consequences:
 
-- The fast gate is reproducible in Docker.
-- Hardware regressions require a manual checklist until a HIL bench exists.
+- The fast protocol gate is reproducible in Docker.
+- The full macOS/iOS gate requires a Mac; hardware regressions require a
+  manual checklist until a HIL bench exists.
 
 ## ADR-0006: The bridge must run on a BLE host separate from Zwift
 
@@ -125,3 +128,35 @@ Consequences:
 - The watch still connects to the bridge over BLE, and Zwift on the Mac
   connects to the bridge over BLE. Both are separate devices from the bridge,
   so the loopback problem does not apply.
+
+## ADR-0007: The iPhone is the primary bridge
+
+Context: the macOS bridge proves the protocol and FTMS path, but the product
+needs a portable bridge with a UI, watch/strap heart rate, watch cadence and
+manual treadmill controls. An iPhone can be BLE central (treadmill, watch or
+strap) and BLE peripheral (FTMS, RSC, HR to Zwift) at the same time.
+
+Decision: build a SwiftUI iOS app on top of the shared `DomyosBridgeKit`. The
+iPhone becomes the primary bridge; the macOS CLI remains a fallback and a
+reference implementation.
+
+The app provides:
+
+- treadmill discovery, init, polling and command write queue;
+- FTMS `0x1826`, RSC `0x1814` and HR `0x180D` to Zwift;
+- heart rate and cadence from a Garmin watch in Virtual Run, or heart rate
+  from a BLE chest strap;
+- start/stop, speed +/-, incline +/-, emergency stop;
+- auto-incline from Zwift terrain, clamped and quantised to the treadmill
+  range, with console/manual override;
+- console button/status synchronisation: the treadmill remains authoritative.
+
+Consequences:
+
+- Xcode is required to build and sign the app. Free provisioning expires after
+  seven days; a paid developer account is needed for long-term installs.
+- The iPhone must stay in the foreground during a workout. The app disables the
+  idle timer and declares the BLE background modes, but iOS may suspend
+  advertising in the background.
+- The iPhone must be charged or on a stand for long sessions.
+- The Mac is only needed for Zwift.

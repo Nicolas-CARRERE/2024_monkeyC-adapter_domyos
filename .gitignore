@@ -1,3 +1,6 @@
 .DS_Store
 bridge/.build/
 bridge/.swiftpm/
+ios/DomyosBridge.xcodeproj/
+ios/build/
+ios/DerivedData/

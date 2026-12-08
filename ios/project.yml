@@ -1,0 +1,31 @@
+name: DomyosBridge
+options:
+  bundleIdPrefix: com.nicolascarrere
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+
+packages:
+  DomyosBridge:
+    path: ../bridge
+
+targets:
+  DomyosBridge:
+    type: application
+    platform: iOS
+    sources:
+      - path: DomyosBridge
+        excludes:
+          - Info.plist
+    dependencies:
+      - package: DomyosBridge
+        product: DomyosBridgeKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nicolascarrere.domyosbridge
+        PRODUCT_NAME: DomyosBridge
+        INFOPLIST_FILE: DomyosBridge/Info.plist
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.0"
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"

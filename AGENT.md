@@ -37,6 +37,14 @@ description: "Guidelines for developers working on this Connect IQ project."
   `scripts/stop-bridge.sh`. The bridge must run on a machine separate from
   Zwift (ADR-0006).
 
+## iOS app
+
+* Requires Xcode; generate the project with `cd ios && xcodegen generate`.
+* The generated `ios/DomyosBridge.xcodeproj` is gitignored.
+* `scripts/test.sh` typechecks the SwiftUI sources on macOS; a real build and
+  signing must be done on the iPhone with Xcode.
+* Keep the app in the foreground during a workout; iOS limits background BLE.
+
 ## Code style
 
 * Monkey C syntax as per Garmin docs.

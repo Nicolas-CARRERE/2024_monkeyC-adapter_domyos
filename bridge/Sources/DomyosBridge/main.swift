@@ -1,6 +1,7 @@
 #if canImport(CoreBluetooth)
     import CoreBluetooth
     import Dispatch
+    import DomyosBridgeKit
     import Foundation
 
     setbuf(stdout, nil)
@@ -15,6 +16,7 @@
             central = TreadmillCentral(speed: speed, incline: incline, autoStart: autoStart)
             peripheral.onControl = { [weak central] opcode, payload in
                 central?.handleControl(opcode, payload)
+                return 0x01
             }
             central.onMetrics = { [weak peripheral] metrics in
                 peripheral?.update(metrics)

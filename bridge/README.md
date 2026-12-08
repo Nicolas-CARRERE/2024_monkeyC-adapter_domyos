@@ -1,32 +1,19 @@
 # DomyosBridge
 
-Swift protocol domain for the Domyos-TC treadmill console.
+Swift package for the Domyos treadmill bridge.
 
-This package currently contains the pure, hardware-free part of the bridge:
+## Targets
 
-- additive checksum;
-- `F0 BC` status frame parser (speed, incline, elapsed, heart rate, running);
-- init, speed/incline, start and stop command builders;
-- stream reassembler for whole or `20 + 6` byte frames.
+- `DomyosProtocol`: pure protocol codec (checksum, status frames, commands,
+  stream reassembly). No I/O.
+- `DomyosBridgeKit`: CoreBluetooth adapters and control logic:
+  - central to the Domyos treadmill;
+  - FTMS `0x1826`, RSC `0x1814` and HR `0x180D` peripheral for Zwift;
+  - HR/cadence sensor central (watch Virtual Run or chest strap);
+  - incline policy, console override and control state.
+- `DomyosBridge`: macOS CLI fallback (`DomyosBridge` executable).
 
-The CoreBluetooth adapters, the FTMS/RSC peripheral and the Connect IQ custom
-service are the next steps. They will live next to this package and depend on
-`DomyosProtocol`.
-
-## Layout
-
-```text
-bridge/
-  Package.swift
-  Sources/DomyosProtocol/
-    Checksum.swift
-    Commands.swift
-    DomyosProtocolError.swift
-    FrameAssembler.swift
-    ProtocolConstants.swift
-    TreadmillStatus.swift
-  Tests/DomyosProtocolTests/
-```
+The iPhone app lives in `../ios`.
 
 ## Test
 
@@ -35,14 +22,17 @@ cd bridge
 swift test
 ```
 
-The tests use golden frames captured from a real console. They must stay
-hardware-free and deterministic.
+The protocol tests are hardware-free and can run in Linux:
+`docker compose --profile test run --build --rm test` from the repository root.
+The CoreBluetooth kit requires macOS; `scripts/test.sh` also typechecks the iOS
+UI on macOS.
 
-A containerised run is available from the repository root:
+## macOS CLI
 
 ```bash
-docker compose --profile test run --build --rm test
+swift build -c release
+.build/release/DomyosBridge --start --speed 4 --incline 3
 ```
 
-The Connect IQ build and the CoreBluetooth hardware tests are not part of this
-package; see the repository `README.md`.
+The macOS bridge must run on a machine separate from Zwift (ADR-0006). See the
+repository `README.md` for the durable launcher and the iPhone app.

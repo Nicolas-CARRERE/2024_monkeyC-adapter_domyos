@@ -1,10 +1,11 @@
 import CoreBluetooth
 import Foundation
 
-final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
+public final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
     private var manager: CBPeripheralManager!
     private var treadmillData: CBMutableCharacteristic!
     private var rscData: CBMutableCharacteristic!
+    private var heartRateMeasurement: CBMutableCharacteristic!
     private var controlPoint: CBMutableCharacteristic!
     private var advertisingRequested = false
     private var timer: Timer?
@@ -12,28 +13,29 @@ final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
     private var lastUpdate = Date.distantPast
     private let allowControl: Bool
 
-    var onControl: ((UInt8, Data) -> Void)?
-    var log: (String) -> Void = { _ in }
+    public var onControl: ((UInt8, Data) -> UInt8)?
+    public var onSubscribed: ((Bool) -> Void)?
+    public var log: (String) -> Void = { _ in }
 
-    init(allowControl: Bool) {
+    public init(allowControl: Bool) {
         self.allowControl = allowControl
         super.init()
         manager = CBPeripheralManager(delegate: self, queue: nil)
     }
 
-    func stop() {
+    public func stop() {
         timer?.invalidate()
         timer = nil
         manager.stopAdvertising()
         manager.removeAllServices()
     }
 
-    func update(_ metrics: BridgeMetrics) {
+    public func update(_ metrics: BridgeMetrics) {
         latest = metrics
         lastUpdate = Date()
     }
 
-    func peripheralManagerDidUpdateState(_ peripheral: CBPeripheralManager) {
+    public func peripheralManagerDidUpdateState(_ peripheral: CBPeripheralManager) {
         log("PERIPHERAL STATE \(peripheral.state.rawValue)")
         guard peripheral.state == .poweredOn else { return }
         addServices()
@@ -89,11 +91,21 @@ final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
         )
         rsc.characteristics = [rscFeature, rscData]
 
+        let heartRate = CBMutableService(type: CBUUID(string: "180D"), primary: true)
+        heartRateMeasurement = CBMutableCharacteristic(
+            type: CBUUID(string: "2A37"),
+            properties: [.notify],
+            value: nil,
+            permissions: []
+        )
+        heartRate.characteristics = [heartRateMeasurement]
+
         manager.add(ftms)
         manager.add(rsc)
+        manager.add(heartRate)
     }
 
-    func peripheralManager(_ peripheral: CBPeripheralManager, didAdd service: CBService, error: Error?) {
+    public func peripheralManager(_ peripheral: CBPeripheralManager, didAdd service: CBService, error: Error?) {
         if let error {
             log("ADD ERROR \(service.uuid): \(error)")
             return
@@ -103,11 +115,15 @@ final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
         advertisingRequested = true
         manager.startAdvertising([
             CBAdvertisementDataLocalNameKey: "DomyosBridge",
-            CBAdvertisementDataServiceUUIDsKey: [CBUUID(string: "1826"), CBUUID(string: "1814")],
+            CBAdvertisementDataServiceUUIDsKey: [
+                CBUUID(string: "1826"),
+                CBUUID(string: "1814"),
+                CBUUID(string: "180D"),
+            ],
         ])
     }
 
-    func peripheralManagerDidStartAdvertising(_ peripheral: CBPeripheralManager, error: Error?) {
+    public func peripheralManagerDidStartAdvertising(_ peripheral: CBPeripheralManager, error: Error?) {
         if let error {
             log("ADV ERROR \(error)")
         } else {
@@ -115,28 +131,30 @@ final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
         }
     }
 
-    func peripheralManager(
+    public func peripheralManager(
         _ peripheral: CBPeripheralManager,
         central: CBCentral,
         didSubscribeTo characteristic: CBCharacteristic
     ) {
         log("SUBSCRIBE \(characteristic.uuid) central=\(central.identifier)")
+        onSubscribed?(true)
         startTimerIfNeeded()
     }
 
-    func peripheralManager(
+    public func peripheralManager(
         _ peripheral: CBPeripheralManager,
         central: CBCentral,
         didUnsubscribeFrom characteristic: CBCharacteristic
     ) {
         log("UNSUBSCRIBE \(characteristic.uuid) central=\(central.identifier)")
+        onSubscribed?(false)
     }
 
-    func peripheralManagerIsReady(toUpdateSubscribers peripheral: CBPeripheralManager) {
+    public func peripheralManagerIsReady(toUpdateSubscribers peripheral: CBPeripheralManager) {
         log("READY to update")
     }
 
-    func peripheralManager(_ peripheral: CBPeripheralManager, didReceiveRead request: CBATTRequest) {
+    public func peripheralManager(_ peripheral: CBPeripheralManager, didReceiveRead request: CBATTRequest) {
         guard let value = request.characteristic.value else {
             peripheral.respond(to: request, withResult: .success)
             return
@@ -149,7 +167,7 @@ final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
         peripheral.respond(to: request, withResult: .success)
     }
 
-    func peripheralManager(_ peripheral: CBPeripheralManager, didReceiveWrite requests: [CBATTRequest]) {
+    public func peripheralManager(_ peripheral: CBPeripheralManager, didReceiveWrite requests: [CBATTRequest]) {
         for request in requests {
             let value = request.value ?? Data()
             log("WRITE \(request.characteristic.uuid) \(hex(value))")
@@ -159,9 +177,10 @@ final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
                 continue
             }
             let result: UInt8
-            if allowControl || opcode == 0x00 || opcode == 0x01 {
+            if let onControl {
+                result = onControl(opcode, Data(value.dropFirst()))
+            } else if allowControl || opcode == 0x00 || opcode == 0x01 {
                 result = 0x01
-                onControl?(opcode, Data(value.dropFirst()))
             } else {
                 result = 0x02  // opcode not supported in read-only mode
             }
@@ -181,6 +200,8 @@ final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
                 FTMSPackets.treadmillData(metrics), for: self.treadmillData, onSubscribedCentrals: nil)
             let rscOK = self.manager.updateValue(
                 FTMSPackets.rscMeasurement(metrics), for: self.rscData, onSubscribedCentrals: nil)
+            _ = self.manager.updateValue(
+                Data([0x00, metrics.heartRate ?? 0]), for: self.heartRateMeasurement, onSubscribedCentrals: nil)
             if ftmsOK || rscOK {
                 self.log(
                     String(

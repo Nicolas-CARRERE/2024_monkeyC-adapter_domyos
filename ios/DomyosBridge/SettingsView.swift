@@ -1,0 +1,88 @@
+import DomyosBridgeKit
+import SwiftUI
+
+struct SettingsView: View {
+    @EnvironmentObject private var model: BridgeViewModel
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Treadmill limits") {
+                    Stepper(value: bind(\.maxSpeedKmh), in: 8...20, step: 1) {
+                        LabeledContent("Max speed", value: String(format: "%.0f km/h", model.settings.maxSpeedKmh))
+                    }
+                    Stepper(value: bind(\.maxInclinePercent), in: 5...15, step: 0.5) {
+                        LabeledContent(
+                            "Max incline",
+                            value: String(format: "%.1f %%", model.settings.maxInclinePercent)
+                        )
+                    }
+                    Stepper(value: bind(\.minInclinePercent), in: 0...5, step: 0.5) {
+                        LabeledContent(
+                            "Min incline",
+                            value: String(format: "%.1f %%", model.settings.minInclinePercent)
+                        )
+                    }
+                    Picker("Incline step", selection: bind(\.inclineStepPercent)) {
+                        Text("0.5 %").tag(0.5)
+                        Text("1.0 %").tag(1.0)
+                    }
+                }
+
+                Section("Zwift") {
+                    Toggle(
+                        "Auto incline from terrain",
+                        isOn: Binding(
+                            get: { model.snapshot.autoIncline },
+                            set: { model.setAutoIncline($0) }
+                        )
+                    )
+                    Toggle("Allow Zwift speed commands", isOn: bind(\.allowZwiftSpeed))
+                    Text("Zwift Run usually only sends incline. Speed stays under app or console control.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("Cadence") {
+                    Stepper(value: bind(\.strideMeters), in: 0.5...1.5, step: 0.01) {
+                        LabeledContent(
+                            "Stride estimate",
+                            value: String(format: "%.2f m", model.settings.strideMeters)
+                        )
+                    }
+                    Text("Used only when no watch cadence source is available.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("Status") {
+                    LabeledContent("Treadmill", value: model.snapshot.treadmillConnected ? "Connected" : "Disconnected")
+                    LabeledContent("Zwift", value: model.snapshot.zwiftSubscribed ? "Subscribed" : "Waiting")
+                    LabeledContent("Heart rate source", value: model.snapshot.heartRateSource ?? "None")
+                }
+
+                Section("Bridge") {
+                    Button("Stop bridge and belt", role: .destructive) {
+                        model.shutdown()
+                    }
+                    Text(
+                        "Keep this app in the foreground during a workout. iOS limits BLE advertising in the background."
+                    )
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("Settings")
+        }
+    }
+
+    private func bind<T>(_ keyPath: WritableKeyPath<BridgeSettings, T>) -> Binding<T> {
+        Binding(
+            get: { model.settings[keyPath: keyPath] },
+            set: {
+                model.settings[keyPath: keyPath] = $0
+                model.applySettings()
+            }
+        )
+    }
+}

@@ -2,7 +2,7 @@ import CoreBluetooth
 import DomyosProtocol
 import Foundation
 
-final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
+public final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private var central: CBCentralManager!
     private var peripheral: CBPeripheral?
     private var writeChar: CBCharacteristic?
@@ -17,15 +17,25 @@ final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPeripheralDe
     private var lastStatusLog = Date.distantPast
     private var sessionStart = Date()
     private var distanceMeters: Double = 0
+    public var strideMeters: Double = 0.85
     private var targetSpeed: Double
     private var targetIncline: Double
     private let autoStart: Bool
     private var didAutoStart = false
 
-    var onMetrics: ((BridgeMetrics) -> Void)?
-    var onLog: (String) -> Void = { _ in }
+    public var onMetrics: ((BridgeMetrics) -> Void)?
+    public var onLog: (String) -> Void = { _ in }
+    public var onConnectionChanged: ((Bool) -> Void)?
+    public var onConsoleEvent: ((UInt8) -> Void)?
 
-    init(speed: Double, incline: Double, autoStart: Bool) {
+    public var isConnected: Bool {
+        peripheral != nil && writeChar != nil && notifyChar != nil
+    }
+
+    public var targetSpeedKmh: Double { targetSpeed }
+    public var targetInclinePercent: Double { targetIncline }
+
+    public init(speed: Double, incline: Double, autoStart: Bool) {
         targetSpeed = speed
         targetIncline = incline
         self.autoStart = autoStart
@@ -33,19 +43,48 @@ final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPeripheralDe
         central = CBCentralManager(delegate: self, queue: nil)
     }
 
-    func stopBelt() {
+    public func stopBelt() {
         enqueue([DomyosCommand.stop])
         log("STOP requested")
     }
 
-    func disconnect() {
+    public func disconnect() {
+        onConnectionChanged?(false)
         cleanup()
         if let peripheral {
             central.cancelPeripheralConnection(peripheral)
         }
     }
 
-    func handleControl(_ opcode: UInt8, _ payload: Data) {
+    public func setSpeed(_ speedKmh: Double) {
+        let clamped = min(18, max(0, speedKmh))
+        targetSpeed = clamped
+        enqueue([DomyosCommand.forceSpeedIncline(speedKmh: clamped, inclinePercent: targetIncline)])
+        log(String(format: "SET speed %.1f km/h", clamped))
+    }
+
+    public func setIncline(_ inclinePercent: Double) {
+        let clamped = min(10, max(0, inclinePercent))
+        targetIncline = clamped
+        enqueue([DomyosCommand.forceSpeedIncline(speedKmh: targetSpeed, inclinePercent: clamped)])
+        log(String(format: "SET incline %.1f %%", clamped))
+    }
+
+    public func setTargets(speedKmh: Double, inclinePercent: Double) {
+        let speed = min(18, max(0, speedKmh))
+        let incline = min(10, max(0, inclinePercent))
+        targetSpeed = speed
+        targetIncline = incline
+        enqueue([DomyosCommand.forceSpeedIncline(speedKmh: speed, inclinePercent: incline)])
+        log(String(format: "SET %.1f km/h %.1f %%", speed, incline))
+    }
+
+    public func setDesiredTargets(speedKmh: Double, inclinePercent: Double) {
+        targetSpeed = min(18, max(0, speedKmh))
+        targetIncline = min(10, max(0, inclinePercent))
+    }
+
+    public func handleControl(_ opcode: UInt8, _ payload: Data) {
         switch opcode {
         case 0x02:
             guard payload.count >= 2 else { return }
@@ -70,7 +109,7 @@ final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPeripheralDe
         }
     }
 
-    private func startBelt() {
+    public func startBelt() {
         guard peripheral != nil, writeChar != nil else {
             log("START ignored: treadmill not connected")
             return
@@ -85,7 +124,7 @@ final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPeripheralDe
 
     // MARK: - CBCentralManagerDelegate
 
-    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+    public func centralManagerDidUpdateState(_ central: CBCentralManager) {
         log("CENTRAL STATE \(central.state.rawValue)")
         guard central.state == .poweredOn else { return }
         scan()
@@ -100,7 +139,7 @@ final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPeripheralDe
         )
     }
 
-    func centralManager(
+    public func centralManager(
         _ central: CBCentralManager,
         didDiscover peripheral: CBPeripheral,
         advertisementData: [String: Any],
@@ -115,19 +154,23 @@ final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPeripheralDe
         central.connect(peripheral, options: nil)
     }
 
-    func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+    public func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         log("CONNECTED \(peripheral.name ?? "?")")
         peripheral.discoverServices([CBUUID(string: DomyosUUID.service)])
     }
 
-    func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+    public func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
         log("CONNECT FAILED \(String(describing: error))")
+        onConnectionChanged?(false)
         self.peripheral = nil
         scheduleReconnect()
     }
 
-    func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+    public func centralManager(
+        _ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?
+    ) {
         log("DISCONNECTED \(String(describing: error))")
+        onConnectionChanged?(false)
         cleanup()
         scheduleReconnect()
     }
@@ -142,7 +185,7 @@ final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPeripheralDe
 
     // MARK: - CBPeripheralDelegate
 
-    func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+    public func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         if let error {
             log("SERVICE ERROR \(error)")
             return
@@ -158,7 +201,8 @@ final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPeripheralDe
         }
     }
 
-    func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+    public func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?)
+    {
         if let error {
             log("CHARACTERISTIC ERROR \(error)")
             return
@@ -177,7 +221,7 @@ final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPeripheralDe
         }
     }
 
-    func peripheral(
+    public func peripheral(
         _ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?
     ) {
         if let error {
@@ -186,6 +230,7 @@ final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPeripheralDe
         }
         guard characteristic.isNotifying else { return }
         log("NOTIFICATIONS ON")
+        onConnectionChanged?(true)
         beginSession()
     }
 
@@ -212,7 +257,9 @@ final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPeripheralDe
         }
     }
 
-    func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
+    public func peripheral(
+        _ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?
+    ) {
         if let error {
             log("NOTIFY VALUE ERROR \(error)")
             return
@@ -224,7 +271,8 @@ final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPeripheralDe
         }
     }
 
-    func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
+    public func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?)
+    {
         if let error {
             log("WRITE ERROR \(error)")
         }
@@ -233,6 +281,9 @@ final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPeripheralDe
     private func handleStatusFrame(_ frame: [UInt8]) {
         do {
             let status = try TreadmillStatus(frame: frame)
+            if frame[22] != 0 {
+                onConsoleEvent?(frame[22])
+            }
             let now = Date()
             if let lastStatusAt {
                 let dt = max(0, now.timeIntervalSince(lastStatusAt))
@@ -241,8 +292,8 @@ final class TreadmillCentral: NSObject, CBCentralManagerDelegate, CBPeripheralDe
             lastStatusAt = now
 
             let cadence: UInt8
-            if status.speedKmh > 0.1 {
-                let stepsPerSecond = status.speedKmh / 3.6 / 0.85
+            if status.speedKmh > 0.1, strideMeters > 0.1 {
+                let stepsPerSecond = status.speedKmh / 3.6 / strideMeters
                 cadence = UInt8(min(220, max(0, Int((stepsPerSecond * 60).rounded()))))
             } else {
                 cadence = 0
