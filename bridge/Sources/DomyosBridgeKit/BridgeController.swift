@@ -11,6 +11,7 @@ public struct BridgeSettings: Equatable, Sendable {
     public var strideMeters: Double = 0.85
     public var targetSpeedKmh: Double = 4
     public var targetInclinePercent: Double = 0
+    public var testCadence = false
 
     public init() {}
 }
@@ -296,6 +297,9 @@ public final class BridgeController {
         var merged = metrics
         merged.heartRate = currentHeartRate ?? metrics.heartRate
         merged.cadence = currentCadence ?? metrics.cadence
+        if settings.testCadence {
+            merged.cadence = 160
+        }
         latestMetrics = merged
         snapshot.metrics = merged
 

@@ -41,7 +41,9 @@ struct SensorPairingView: View {
                 } header: {
                     Text("Cadence")
                 } footer: {
-                    Text("For watch cadence, start Virtual Run on the watch, then Rescan.")
+                    Text(
+                        "Select the watch here too (not only under Heart rate). For watch cadence, start Virtual Run, then Rescan."
+                    )
                 }
 
                 Section {

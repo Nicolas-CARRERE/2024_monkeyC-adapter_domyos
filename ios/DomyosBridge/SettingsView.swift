@@ -65,6 +65,13 @@ struct SettingsView: View {
                     }
                 }
 
+                Section("Diagnostics") {
+                    Toggle("Test cadence (160 spm)", isOn: bind(\.testCadence))
+                    Text("Force une cadence fixe dans le service RSC pour vérifier que Zwift l'affiche.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
                 Section("Bridge") {
                     Button("Stop bridge and belt", role: .destructive) {
                         model.shutdown()
