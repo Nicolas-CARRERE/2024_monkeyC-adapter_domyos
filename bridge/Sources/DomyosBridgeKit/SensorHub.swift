@@ -299,9 +299,11 @@ public final class SensorHub: NSObject, CBCentralManagerDelegate, CBPeripheralDe
             switch characteristic.uuid.uuidString.uppercased() {
             case "2A37":
                 device.hrChar = characteristic
+                log("CHAR \(device.name) 2A37")
                 peripheral.setNotifyValue(true, for: characteristic)
             case "2A53":
                 device.cadenceChar = characteristic
+                log("CHAR \(device.name) 2A53")
                 peripheral.setNotifyValue(true, for: characteristic)
             default:
                 break

@@ -24,6 +24,8 @@ public struct BridgeSnapshot: Equatable, Sendable {
     public var targetInclinePercent = 0.0
     public var heartRateSource: String?
     public var cadenceSource: String?
+    public var cadenceMeasured = false
+    public var requestedInclinePercent: Double?
     public var lastError: String?
 
     public init() {}
@@ -44,6 +46,8 @@ public final class BridgeController {
     private var latestMetrics = BridgeMetrics.zero
     private var currentHeartRate: UInt8?
     private var currentCadence: UInt8?
+    private var lastCadenceAt = Date.distantPast
+    private var lastCadenceLog = Date.distantPast
     private var lastInclineCommandAt = Date.distantPast
     private var lastCommandAt = Date.distantPast
     private var pendingIncline: Double?
@@ -131,6 +135,7 @@ public final class BridgeController {
             snapshot.autoIncline = false
             log("AUTO INCLINE off (manual)")
         }
+        snapshot.requestedInclinePercent = nil
         applyIncline(inclinePercent, fromZwift: false)
     }
 
@@ -144,6 +149,7 @@ public final class BridgeController {
         snapshot.autoIncline = enabled
         if enabled {
             snapshot.targetInclinePercent = latestMetrics.inclinePercent
+            snapshot.requestedInclinePercent = nil
         }
         log("AUTO INCLINE \(enabled ? "on" : "off")")
         publish()
@@ -221,6 +227,7 @@ public final class BridgeController {
             }
             if cadence == nil {
                 currentCadence = nil
+                snapshot.cadenceMeasured = false
                 latestMetrics.cadence = 0
                 snapshot.metrics.cadence = 0
             }
@@ -256,13 +263,24 @@ public final class BridgeController {
 
     private func handleCadence(_ cadence: UInt8) {
         currentCadence = cadence
+        lastCadenceAt = Date()
+        snapshot.cadenceMeasured = true
         latestMetrics.cadence = cadence
         snapshot.metrics.cadence = cadence
+        if Date().timeIntervalSince(lastCadenceLog) >= 5.0 {
+            lastCadenceLog = Date()
+            log("CADENCE \(cadence) spm")
+        }
         peripheral.update(latestMetrics)
         publish()
     }
 
     private func handleMetrics(_ metrics: BridgeMetrics) {
+        if Date().timeIntervalSince(lastCadenceAt) > 3.0 {
+            currentCadence = nil
+            snapshot.cadenceMeasured = false
+        }
+
         var merged = metrics
         merged.heartRate = currentHeartRate ?? metrics.heartRate
         merged.cadence = currentCadence ?? metrics.cadence
@@ -326,7 +344,9 @@ public final class BridgeController {
             guard payload.count >= 2 else { return 0x03 }
             guard snapshot.autoIncline else { return 0x02 }
             let raw = UInt16(payload[payload.startIndex]) | (UInt16(payload[payload.startIndex + 1]) << 8)
-            applyIncline(Double(Int16(bitPattern: raw)) / 10, fromZwift: true)
+            let requested = Double(Int16(bitPattern: raw)) / 10
+            snapshot.requestedInclinePercent = requested
+            applyIncline(requested, fromZwift: true)
             return 0x01
         case 0x07:
             startBelt()

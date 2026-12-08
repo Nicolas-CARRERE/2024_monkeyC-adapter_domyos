@@ -205,8 +205,8 @@ public final class BridgePeripheral: NSObject, CBPeripheralManagerDelegate {
             if ftmsOK || rscOK {
                 self.log(
                     String(
-                        format: "TX %.1f km/h %.1f %% hr=%@", metrics.speedKmh, metrics.inclinePercent,
-                        metrics.heartRate.map(String.init) ?? "-"))
+                        format: "TX %.1f km/h %.1f %% cad=%d hr=%@", metrics.speedKmh, metrics.inclinePercent,
+                        metrics.cadence, metrics.heartRate.map(String.init) ?? "-"))
             }
         }
     }

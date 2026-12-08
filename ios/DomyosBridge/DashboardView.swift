@@ -24,7 +24,12 @@ struct DashboardView: View {
                     HStack(spacing: 12) {
                         metricCard("Incline", String(format: "%.1f %%", metrics.inclinePercent), "mountain.2")
                         metricCard("Heart rate", heartRateText, "heart")
-                        metricCard("Cadence", cadenceText, "figure.run")
+                        metricCard(
+                            "Cadence",
+                            cadenceText,
+                            "figure.run",
+                            subtitle: snapshot.cadenceMeasured ? "montre" : "estimation"
+                        )
                     }
 
                     VStack(alignment: .leading, spacing: 8) {
@@ -81,6 +86,39 @@ struct DashboardView: View {
                         targetCard("Target incline", String(format: "%.1f %%", snapshot.targetInclinePercent))
                     }
 
+                    if snapshot.autoIncline {
+                        HStack(spacing: 16) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Zwift")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Text(requestedInclineText)
+                                    .font(.system(.title2, design: .rounded, weight: .bold))
+                                    .monospacedDigit()
+                            }
+                            Image(systemName: "arrow.right")
+                                .foregroundStyle(.secondary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Tapis")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Text(String(format: "%.1f %%", metrics.inclinePercent))
+                                    .font(.system(.title2, design: .rounded, weight: .bold))
+                                    .monospacedDigit()
+                            }
+                            Spacer()
+                            if let requested = snapshot.requestedInclinePercent,
+                                abs(requested - metrics.inclinePercent) > 0.6
+                            {
+                                Text("rampe / limite")
+                                    .font(.caption2)
+                                    .foregroundStyle(.orange)
+                            }
+                        }
+                        .padding(14)
+                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                    }
+
                     HStack {
                         Image(systemName: snapshot.autoIncline ? "wand.and.stars" : "hand.raised")
                         Text(snapshot.autoIncline ? "Auto incline from Zwift" : "Manual incline")
@@ -123,7 +161,16 @@ struct DashboardView: View {
         metrics.cadence > 0 ? "\(metrics.cadence) spm" : "--"
     }
 
-    private func metricCard(_ title: String, _ value: String, _ icon: String) -> some View {
+    private var requestedInclineText: String {
+        snapshot.requestedInclinePercent.map { String(format: "%.1f %%", $0) } ?? "--"
+    }
+
+    private func metricCard(
+        _ title: String,
+        _ value: String,
+        _ icon: String,
+        subtitle: String? = nil
+    ) -> some View {
         VStack(spacing: 6) {
             Image(systemName: icon)
                 .font(.title3)
@@ -134,6 +181,11 @@ struct DashboardView: View {
             Text(title)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            if let subtitle {
+                Text(subtitle)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 14)
